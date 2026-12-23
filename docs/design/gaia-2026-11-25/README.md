@@ -17,6 +17,8 @@ codés, mais ces points ont changé depuis. `DESIGN.md` fait foi ; pour un écra
 
 - **Actions destructives.** Un bouton qui supprime ou qui coupe est rouge pâle à texte rouge, plus noir. Dans un
   menu, l’entrée est en rouge, en dernier. Le dialogue s’ouvre avec le focus sur « Annuler ».
+- **Erreur sous un champ.** La phrase est en rouge, sans pictogramme ; la maquette l’écrit en noir, avec un pictogramme
+  rouge.
 - **Points de suspension.** Une commande n’en porte plus (« Supprimer », pas « Supprimer… »). « … » dit seulement
   qu’une action est en cours.
 - **Actions en texte.** « Modifier », « Renvoyer » et les autres sont en noir et soulignées, plus en bleu.
@@ -24,7 +26,9 @@ codés, mais ces points ont changé depuis. `DESIGN.md` fait foi ; pour un écra
   Les lignes de tableau suivent leur contenu.
 - **Barre latérale.** « Réglages » et « Administration » sont dans le menu du compte, et « Mémoire » y viendra
   (#47). En bas, la ligne du compte montre l’adresse, pas un nom ni l’entreprise. La barre se replie en une bande
-  de 64 px. La conversation ouverte est une pastille blanche en relief.
+  de 64 px. La conversation ouverte a aussi un contour et une ombre plus marquée.
+- **Réglages.** La page ne montre que les connexions. « Supprimer toutes les conversations » est sous l’historique, et
+  « Se déconnecter » dans le menu du compte.
 - **Téléphone.** Tous les écrans existent à 390 px, avec les mêmes informations ; la barre y est un tiroir.
 - **Marque de l’espace.** Le logo s’affiche seul ; le nom de l’entreprise n’apparaît que s’il n’y a pas de logo, ou
   si la console l’a demandé.
@@ -44,7 +48,8 @@ codés, mais ces points ont changé depuis. `DESIGN.md` fait foi ; pour un écra
 - **Notifications.** Elles descendent en haut de la zone de travail, plus en bas.
 - **Chargement.** Un squelette de la même forme remplace la ligne « Chargement… ».
 - **Renommer.** Le titre devient un champ là où il est affiché, dans l’historique aussi, sans boutons.
-- **Dates et nombres.** « 21 décembre à 14:05 », « 12 000 », « 42 % ».
+- **Dates et nombres.** « 21 décembre à 14:05 » dans une phrase, « 21 décembre, 14:05 » dans une liste ; « 12 000 »,
+  « 42 % ».
 
 ## 1. Ce que contient la livraison
 

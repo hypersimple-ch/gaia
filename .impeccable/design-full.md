@@ -149,9 +149,10 @@ corrigée ; la couleur enregistrée ne change pas.
 **Code Font:** Geist Mono (repli : ui-monospace, monospace), graisse 400
 
 **Character:** Outfit donne aux titres la voix de la marque, ronde et posée ; Geist porte tout le reste, neutre
-et très lisible en petit. Geist Mono sert au seul code des réponses du chat (#318). Licence SIL OFL 1.1 pour les
-trois. La typographie reste celle de Gaia dans l’espace de tous les clients. Si ces polices arrivent après le
-premier affichage, l’écran garde les polices de repli jusqu’à la navigation suivante.
+et très lisible en petit. Geist Mono sert au seul code : celui des réponses du chat (#318) et, dans la console, les
+identifiants de modèle. Licence SIL OFL 1.1 pour les trois. La typographie reste celle de Gaia dans l’espace de tous
+les clients. Si ces polices arrivent après le premier affichage, l’écran garde les polices de repli jusqu’à la
+navigation suivante.
 
 ### Hierarchy
 - **Display** (Outfit 600, 30 px au plus, 1,15) : la phrase d’accueil de la conversation vide. Un seul par écran ;
@@ -210,9 +211,9 @@ toutes les largeurs.
   de passe, avec l’adresse rappelée et « Modifier ».
 - **Barre latérale :** de haut en bas, la marque de l’espace (132 px de large au plus) et le bouton qui replie la
   barre, « Rechercher », « Nouvelle conversation », les conversations groupées par date dans une zone qui défile
-  seule, « Supprimer toutes les conversations », puis la ligne du compte, qui ouvre le menu du compte. « Réglages »
-  et « Administration » sont dans ce menu ; « Mémoire » y viendra aussi (#47). Hors du chat, « Espace de travail »
-  ramène à la conversation.
+  seule, « Supprimer toutes les conversations » (dans le chat seulement), puis la ligne du compte, qui ouvre le menu du
+  compte. « Réglages » et « Administration » sont dans ce menu ; « Mémoire » y viendra aussi (#47). Hors du chat,
+  « Espace de travail » ramène à la conversation.
 - **Tableaux dans une zone étroite :** un tableau ne perd jamais sa colonne principale. De 900 à 1100 px, une colonne
   secondaire se replie sous une autre (la date d’un lien d’invitation sous l’adresse, l’adresse concernée sous le
   changement du journal) ou s’efface (la barre d’une jauge, son pourcentage reste). Quand le tableau a moins de
@@ -288,8 +289,8 @@ Prise en charge relevée le 25.11.2026 : Chrome et Edge depuis la version 139 ; 
 Firefox (à revérifier avant le pilote). L’ombre et l’anneau de focus suivent la forme du coin.
 
 Un mot surligné et une case à cocher ont 4 px (`rounded.case`). Une jauge fait 6 px de haut, bouts ronds. Les filets
-font 1 px. Les pictogrammes sont au trait de 1,5 px sur une grille de 24 px, affichés à 18 px, plus rarement 15, 16
-ou 20 px, bouts et angles arrondis. Ils viennent d’un seul
+font 1 px. Les pictogrammes sont au trait de 1,5 px sur une grille de 24 px, affichés à 18 px, plus rarement 14, 15,
+16 ou 20 px, bouts et angles arrondis. Ils viennent d’un seul
 [sprite](../packages/ui/public/icons.svg), servi depuis la même origine (`/icons.svg#oeil`, par exemple) ; la prop
 `name` de `Pictogram` n’accepte que ses identifiants. Le trait suit la couleur du texte.
 
@@ -337,8 +338,10 @@ Francs et calmes : un rectangle plein aux coins doux pour l’action principale,
 - **Tertiaire (`ghost`) :** du texte obsidienne souligné, sans fond ni bordure, dans tous ses états. Pour une action
   dans une phrase ou dans une ligne de tableau (« Modifier les droits », « Annuler l’invitation »). Il reste un bouton
   HTML ; pour mener à une page, utiliser un lien.
-- **Destructif (`destructive`) :** fond `rouge-bouton-fond`, texte `rouge-texte`, contour `rouge`. Pour tout ce qui
-  supprime ou qui coupe (« Supprimer », « Déconnecter »), avec les mêmes couleurs dans tous les espaces.
+- **Destructif (`destructive`) :** fond `rouge-bouton-fond`, texte `rouge-texte`, contour `rouge`, les mêmes dans tous
+  les espaces. Pour le bouton qui supprime ou qui coupe pour de bon, le plus souvent dans le dialogue de confirmation
+  (« Supprimer », « Déconnecter »). La commande qui ouvre ce dialogue peut rester discrète : un bouton secondaire, du
+  texte souligné ou du texte gris.
 - **À pictogramme seul** : un nom accessible, une cible carrée de 32 px, le pictogramme en gris texte, sans fond au
   repos. Le pictogramme ne grandit pas au survol. Exceptions de taille : « Envoyer » et « Revenir en
   bas » (36 px), les commandes de la barre repliée (40 px), le bouton du tiroir (44 px).
@@ -456,10 +459,10 @@ compte non connecté) n’est pas une erreur : niveau « information » ou simpl
 Hors du chat, une action réussie se confirme toujours de la même façon : une notification (`ActionToast`) avec une coche,
 un titre court et un détail facultatif. Elle descend du haut, centrée sur la zone de travail, avec l’ombre « flottant »,
 et part après un délai, suspendu tant qu’elle a le focus du clavier. Une erreur prend le cadre et le fond d’un signalement
-grave et reste jusqu’à sa fermeture. `ActionToast` annonce la notification sans prendre le focus ; F6 y mène, et sa
-fermeture rend le focus à l’élément quitté. Elle peut porter un lien vers la suite (« Voir le journal »). Une petite croix
-la ferme, au coin supérieur droit : visible au survol et au focus, toujours visible au toucher. Pas de bouton « Annuler »
-quand l’action est définitive. Exemples : « Conversation supprimée. », « Limites enregistrées ».
+grave et reste jusqu’à sa fermeture ou au prochain essai. `ActionToast` annonce la notification sans prendre le focus ; F6
+y mène, et sa fermeture rend le focus à l’élément quitté. Elle peut porter un lien vers la suite (« Voir le journal »). Une
+petite croix la ferme, au coin supérieur droit : visible au survol et au focus, toujours visible au toucher. Pas de bouton
+« Annuler » quand l’action est définitive. Exemples : « Conversation supprimée. », « Limites enregistrées ».
 
 Si l’enregistrement échoue dans un dialogue : le dialogue reste ouvert, le texte saisi est gardé, un message dit quoi
 faire.
@@ -499,8 +502,8 @@ n’a jamais de points de suspension, même si elle ouvre un dialogue : « … �
 - **Filtre d’une liste :** une liste déroulante de 36 px (`GaiaSelect`), avec son étiquette, qui dit le choix en cours.
 
 ### Recherche
-- « Rechercher », dans la barre latérale, est un champ, avec une croix pour effacer. Dans la barre repliée et dans le
-  tiroir, c’est une commande, et le champ est dans la page.
+- « Rechercher », dans la barre latérale du chat, est un champ, avec une croix pour effacer. Dans la barre repliée, dans
+  le tiroir et hors du chat, c’est une commande, et le champ est dans la page ou dans la barre du chat.
 - Les résultats remplacent le chat dans la zone de travail, dans une colonne de 760 px au plus : une phrase de compte,
   puis une ligne par conversation, séparées par un filet : le titre en graisse 500, la date à droite en gris texte,
   dessous un extrait.
@@ -544,7 +547,8 @@ Quand la mémoire est éteinte pour toutes les conversations, l’interrupteur d
 ### États vides
 Un titre en graisse 500 et une ou deux phrases en gris texte, alignés à gauche, sans illustration ni pictogramme,
 56 caractères par ligne au plus (`GaiaEmptyState`). La phrase dit ce qui apparaîtra à cet endroit et comment, pas seulement
-qu’il n’y a rien. Après une recherche ou un filtre sans résultat, l’état vide propose de tout réafficher.
+qu’il n’y a rien. Dans une liste filtrée ou parcourue par une recherche, l’état vide propose de tout réafficher ; la page
+Recherche du chat n’a que ses deux phrases (voir « Recherche »).
 
 ### Provenance d’un souvenir
 Pas encore codée (#47). Un pictogramme et un nom : une bulle pour une conversation, une feuille pour un document, une
@@ -818,7 +822,7 @@ hauteurs de boutons. Cette section dit ce qui lui est propre.
   fiche de l’espace, ouverte depuis son nom.
 - **Fiche d’un espace.** Un fil d’Ariane, l’identifiant, un bandeau quand quelque chose est à faire, en cours ou en problème, puis
   cinq onglets : « Apparence », « Accès », « Capacités », « Routes IA » et « Crédits IA ». Tant que le provisionnement n’est pas
-  confirmé, un encadré le dit à la place des réglages.
+  confirmé, un encadré le dit à la place des réglages ; « Apparence » y ajoute les valeurs demandées à la création.
 - **Reprise d’un déploiement vérifié.** Après vérification de l’instance dans l’outil d’exploitation, « Renseigner le déploiement
   vérifié » ouvre la fiche au titre du bloc de reprise. La correction du secret se fait dans ce même bloc. Le secret reste masqué et
   jamais prérempli. Annuler efface la saisie sans modifier l’espace. Une seule soumission peut être en cours.
