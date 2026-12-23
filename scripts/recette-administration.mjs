@@ -590,7 +590,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       'Les limites pendant leur actualisation');
     for (const width of [390, 1000, 1366]) {
       await page.setViewportSize({ width, height: 900 });
-      await limitRow.getByText(/0\s*%/).waitFor();
+      // « 0 % », its sign after a no-break space: never alone on the next line, on a phone either.
+      await limitRow.getByText(/\(0\u00a0%\)/).waitFor();
       await limitRow.locator('meter').waitFor({ state: width === 1000 ? 'hidden' : 'visible' });
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
         throw Error(`Le tableau des limites déborde de la fenêtre à ${width} px.`);

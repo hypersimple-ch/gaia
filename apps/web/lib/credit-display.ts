@@ -1,8 +1,21 @@
+import { writtenPercent } from '@gaia/provisioning/format';
+
 export type CreditAlertScope = 'company' | 'individual';
 
 export function formatCreditLabel(percent: number | null): string | undefined {
   if (percent === null) return undefined;
-  return `${Math.min(100, Math.max(0, percent))} % de crédits consommés`;
+  return `${writtenPercent(Math.min(100, Math.max(0, percent)))} de crédits consommés`;
+}
+
+// Administration › Crédits. The share of an envelope or of a limit that is consumed: rounded down, so that
+// « 100 % » is written only once nothing is left, and never above it.
+export function consumedShare(consumed: number, total: number): string {
+  return writtenPercent(Math.min(100, Math.floor(100 * consumed / total)));
+}
+
+// The share of a model in what the cycle has consumed, rounded to the nearest; « 0 % » while nothing is consumed.
+export function modelShare(consumed: number, cycleConsumed: number): string {
+  return writtenPercent(cycleConsumed ? Math.round(100 * consumed / cycleConsumed) : 0);
 }
 
 export function creditNoticeMessage(scope: CreditAlertScope): string {

@@ -2,13 +2,14 @@
 
 import { createContext, Fragment, useContext, useId, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
-import { Button, Header, Menu, MenuItem, MenuSection, MenuTrigger, Separator, Tooltip, TooltipTrigger } from "react-aria-components";
+import { Button, Header, Menu, MenuItem, MenuSection, MenuTrigger, Separator, Tooltip } from "react-aria-components";
 import { GaiaSpinner } from "./controls";
 import { Popover } from "./hidden-close";
 import { restoreTriggerFocus } from "./modal";
 import { Pictogram, type PictogramName } from "./notice";
 import { useScreenTheme } from "./screen-theme";
 import { useGaiaSidebarDrawer } from "./sidebar-drawer";
+import { TooltipTrigger } from "./tooltip";
 
 /**
  * An entry of the menu of the account: a line of menu with its pictogram. It goes to a page (`href`) or does
@@ -50,8 +51,6 @@ export function linkFollowed(event: MouseEvent<HTMLElement>): HTMLAnchorElement 
   if (!link?.href || link.hasAttribute("download") || (link.target && link.target !== "_self")) return null;
   return link;
 }
-
-export const tooltipDelay = 300;
 
 /**
  * The account of a sidebar and its menu (DESIGN.md, « Menu du compte », #345): one component for the line of
@@ -104,7 +103,7 @@ export function AccountMenu({ account, from, offset }: { account: GaiaAccount; f
   return (
     <MenuTrigger isOpen={open} onOpenChange={show}>
       {from === "rail" ? (
-        <TooltipTrigger delay={tooltipDelay}>
+        <TooltipTrigger>
           <Button ref={trigger} className="gaia-sidebar-rail-item gaia-sidebar-rail-account" aria-label={name}>{initials}</Button>
           <Tooltip className="gaia-tooltip" placement="right" offset={8}>{account.address}</Tooltip>
         </TooltipTrigger>

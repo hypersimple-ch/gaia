@@ -49,7 +49,7 @@
 .chat-delete-all, .chat-history-status { color: var(--muted); font-size: 13px; padding: 6px 14px; text-align: start; }
 /* DESIGN.md, history-delete-all: typography.body-small. */
 .chat-delete-all { font-size: 13.5px; line-height: 1.5; }
-.chat-delete-all[data-disabled], .chat-new[data-disabled], .chat-copy[data-disabled], .chat-send[data-disabled] { opacity: .45; }
+.chat-delete-all[data-disabled], .chat-new[data-disabled], .chat-copy[data-disabled], .chat-send[data-disabled] { opacity: .5; }
 /* Under the mouse, the pale nuance nuit-doux of the espace (DESIGN.md, nuances). */
 @media (hover: hover) { .chat-copy:not([data-disabled]):hover, .chat-history-menu:hover, .chat-history-search button:hover, .chat-delete-all:not([data-disabled]):hover { background: var(--gaia-accent-soft, #e5e8ed); } }
 .chat-workspace { --chat-width: 720px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100dvh; background: var(--surface); min-width: 0; min-height: 0; }
@@ -80,7 +80,7 @@
 .chat-ideas button { min-height: 34px; border: 1px solid var(--gris-contour); border-radius: 10px; padding: 5px 13px; font-size: 13.5px; line-height: 1.5; color: var(--foreground); }
 @media (hover: hover) { .chat-ideas button:not([data-disabled]):hover { color: var(--foreground); background: #f1f4f8; } }
 /* Off while the history loads: faded, as the other controls that are off (DESIGN.md). */
-.chat-ideas button[data-disabled] { opacity: .45; }
+.chat-ideas button[data-disabled] { opacity: .5; }
 .chat-message { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .chat-message-text { white-space: pre-wrap; }
 .chat-message-markdown { white-space: normal; min-width: 0; }
@@ -131,7 +131,7 @@
 .chat-field textarea { display: block; width: 100%; min-height: 32px; max-height: 12rem; resize: vertical; border: 0; outline: none; background: transparent; padding: 0 4px; line-height: 1.55; }
 @supports (field-sizing: content) { .chat-field textarea { field-sizing: content; resize: none; } }
 .chat-field textarea::placeholder { color: var(--muted); }
-.chat-field[data-disabled] textarea { opacity: .45; }
+.chat-field[data-disabled] textarea { opacity: .5; }
 /* On a touch screen a field one types in is at 16 px: under it, Safari on an iPhone zooms the page (DESIGN.md). */
 @media (pointer: coarse) { .chat-field textarea, .chat-history-search input { font-size: 1rem; } }
 .chat-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

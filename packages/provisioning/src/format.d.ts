@@ -15,3 +15,5 @@ export function timeOfDay(value: Moment): string;
 export function cycleDay(isoDay: string): string;
 /** A number, thousands separated by an apostrophe (U+2019), decimals after a comma: « 12’000 », « 1’234,5 ». */
 export function writtenNumber(value: number): string;
+/** A percentage, its sign after a no-break space (U+00A0): « 42 % ». */
+export function writtenPercent(value: number): string;

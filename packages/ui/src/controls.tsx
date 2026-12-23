@@ -1,11 +1,12 @@
 "use client";
 
-import { Button, Checkbox, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, Tooltip, TooltipTrigger, type CheckboxProps } from "react-aria-components";
+import { Button, Checkbox, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, Tooltip, type CheckboxProps } from "react-aria-components";
 import { Children, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { TextField } from "./field-error";
 import { Pictogram } from "./notice";
 import { createCopyController, type CopyState } from "./copy-controller";
 import { handleSwitchEnterKey } from "./switch-keyboard";
+import { TooltipTrigger } from "./tooltip";
 
 type FieldFeedbackProps = {
   description?: ReactNode;
@@ -261,7 +262,7 @@ export function CopyableField({
         },
       }}
       trailing={(
-        <TooltipTrigger delay={300}>
+        <TooltipTrigger>
           <Button
             type="button"
             className="gaia-button gaia-icon-button gaia-copy-button"

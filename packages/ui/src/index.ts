@@ -13,6 +13,7 @@ export { GaiaDisclosure } from "./disclosure";
 export { TextField } from "./field-error";
 export { GaiaFieldGroup, type GaiaFieldGroupHandle } from "./field-group";
 export { GaiaTitleField, type GaiaTitleFieldClose } from "./title-field";
+export { TooltipTrigger } from "./tooltip";
 export { GaiaDropdown, type GaiaDropdownItem } from "./dropdown";
 export { GaiaEmptyState } from "./empty-state";
 export { Popover } from "./hidden-close";
@@ -40,5 +41,5 @@ export {
   Button, Cell, Checkbox, Column, Input, Label, ListBox, ListBoxItem,
   Menu, MenuItem, MenuTrigger, Radio, RadioGroup, Row, SearchField,
   Select, SelectValue, Separator, TableBody, TableHeader, Text, TextArea,
-  Tooltip, TooltipTrigger, type CheckboxProps,
+  Tooltip, type CheckboxProps,
 } from "react-aria-components";

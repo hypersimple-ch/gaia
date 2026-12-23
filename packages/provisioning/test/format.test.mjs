@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cycleDay, dateInList, dateInSentence, dayInList, dayInSentence, timeOfDay, writtenNumber } from '../src/format.js';
+import { cycleDay, dateInList, dateInSentence, dayInList, dayInSentence, timeOfDay, writtenNumber, writtenPercent } from '../src/format.js';
 
 test('thousands are separated by an apostrophe (U+2019), whatever the size of the number', () => {
   assert.equal(writtenNumber(0), '0');
@@ -20,6 +20,12 @@ test('decimals keep their comma, up to the six of a microcredit, without trailin
   assert.equal(writtenNumber(999.9999999), '1\u2019000');
   assert.equal(writtenNumber(-1500.5), '-1\u2019500,5');
   assert.equal(writtenNumber(-0.0000001), '0');
+});
+
+test('a percentage reads « 42 % »: its sign after a no-break space (U+00A0), which keeps it on the line of its number', () => {
+  assert.equal(writtenPercent(0), '0\u00a0%');
+  assert.equal(writtenPercent(42), '42\u00a0%');
+  assert.equal(writtenPercent(100), '100\u00a0%');
 });
 
 // 21 December 2026, 14:05 in Zurich (13:05 UTC, winter time).

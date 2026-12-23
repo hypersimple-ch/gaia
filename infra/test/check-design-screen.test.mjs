@@ -1633,8 +1633,8 @@ test('distinction-desactive: the clearest change counts, a disabled checkbox is 
   assert.equal(await page.content(), before);
 });
 
-// A button without text, in the fill of Jaune, disabled at 45 % opacity as « Envoyer » is: its fill then shows
-// as #F9E7AE on white, 1.28:1 from #F2C94C. Its arrow is drawn in the colour of its text, `colour`: by its own
+// A button without text, in the fill of Jaune, disabled at 50 % opacity as « Envoyer » is: its fill then shows
+// as #F9E4A6 on white, 1.26:1 from #F2C94C. Its arrow is drawn in the colour of its text, `colour`: by its own
 // shape, or by the shape of a sprite (`use`), as the pictograms of @gaia/ui are.
 const arrows = {
   shape: '<path fill="none" stroke="currentColor" stroke-width="2" d="M12 19V5M5 12l7-7 7 7"/>',
@@ -1642,14 +1642,14 @@ const arrows = {
 };
 const disabledArrow = (colour, arrow) => `<style>
   .fleche { width: 36px; height: 36px; border: 0; background: #F2C94C; color: ${colour} }
-  .fleche[data-disabled] { opacity: .45 }
+  .fleche[data-disabled] { opacity: .5 }
 </style>
 <svg width="0" height="0" style="position: absolute"><symbol id="haut" viewBox="0 0 24 24">${arrows.shape}</symbol></svg>
 <button class="fleche" aria-label="Envoyer" data-disabled><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">${arrow}</svg></button>`;
 
 test('distinction-desactive: the drawing of a pictogram, in the colour of the text, counts among the changes of a control', async (t) => {
   for (const [name, arrow] of Object.entries(arrows)) {
-    // An obsidienne arrow shows as #939496 at 45 % on white: 6.1:1 from the arrow of the control enabled.
+    // An obsidienne arrow shows as #87888A at 50 % on white: 5.3:1 from the arrow of the control enabled.
     assert.deepEqual(await legibility(t, disabledArrow('#0F1115', arrow), { rules: ['distinction-desactive'] }), [], name);
     // A white arrow stays white on white: the fill is the clearest change, below 1.5:1.
     assert.deepEqual(await legibility(t, disabledArrow('#FFFFFF', arrow), { rules: ['distinction-desactive'] }),

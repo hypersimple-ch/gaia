@@ -1238,6 +1238,21 @@ body {
   .gaia-modal-backdrop[data-entering] { animation: gaia-fade-in 200ms ease; }
   .gaia-modal-backdrop[data-exiting] { animation: gaia-fade-out 150ms ease forwards; }
 }
+
+/* What opens in the Popover of @gaia/ui (a menu, a list, an explanation behind ⓘ) joins its command over 4 px
+   while it fades in (DESIGN.md, motion : apparition), from the side React Aria put it on, also when it had no
+   room on the side asked. It leaves at once: with a style for its exit React Aria would keep it in the page
+   meanwhile, and an entry that opens a dialog counts on a menu already gone. Closed while it still arrives, it
+   stops arriving ([data-exiting]): React Aria would wait for the end of its entry too. Under reduced motion it
+   opens at once, without a fade. */
+@keyframes gaia-popover-in { from { opacity: 0; transform: var(--gaia-popover-from, none); } }
+@media (prefers-reduced-motion: no-preference) {
+  [data-gaia-popover][data-entering]:not([data-exiting]) { animation: gaia-popover-in 150ms ease-out; }
+  [data-gaia-popover][data-placement="bottom"] { --gaia-popover-from: translateY(4px); }
+  [data-gaia-popover][data-placement="top"] { --gaia-popover-from: translateY(-4px); }
+  [data-gaia-popover][data-placement="right"] { --gaia-popover-from: translateX(4px); }
+  [data-gaia-popover][data-placement="left"] { --gaia-popover-from: translateX(-4px); }
+}
 .gaia-modal-container { inline-size: min(32.5rem, 100%); min-inline-size: 0; margin: auto; }
 @media (width < 40rem) {
   .gaia-modal-container { margin-block-end: 0; }
@@ -1343,7 +1358,7 @@ body {
 .gaia-checkbox[data-invalid] .gaia-checkbox-indicator { border-color: var(--rouge-texte); }
 .gaia-checkbox[data-focus-visible] .gaia-checkbox-indicator { outline: 2px solid var(--focus); outline-offset: 2px; }
 .gaia-checkbox[data-disabled] { color: var(--muted); cursor: default; }
-.gaia-checkbox[data-disabled] .gaia-checkbox-indicator { opacity: 0.55; }
+.gaia-checkbox[data-disabled] .gaia-checkbox-indicator { opacity: 0.5; }
 @media (forced-colors: active) {
   .gaia-checkbox[data-selected] .gaia-checkbox-indicator { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
   .gaia-checkbox[data-disabled] .gaia-checkbox-indicator { border-color: GrayText; }
@@ -2188,7 +2203,7 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
 .gaia-sidebar-rail-item > svg { pointer-events: none; }
 /* The initials stay « pressed » for React Aria while their menu is open: they keep their size under it. */
 .gaia-sidebar-rail-item[data-pressed]:not([aria-expanded="true"]) { transform: scale(0.97); }
-.gaia-sidebar-rail-item[data-disabled] { opacity: 0.45; cursor: default; }
+.gaia-sidebar-rail-item[data-disabled] { opacity: 0.5; cursor: default; }
 /* Under the mouse, the hover of a line of the bar (DESIGN.md, survol-barre); the page in progress keeps its white. */
 .gaia-sidebar-rail-item:where([data-hovered]:not([aria-current])) { background-color: var(--gaia-sidebar-hover, var(--survol-barre)); }
 /* « Nouvelle conversation » (DESIGN.md, sidebar-rail-new): white and circled, as in the bar, with its hover. */
@@ -3033,7 +3048,7 @@ h2 + .gaia-settings-row {
 }
 .gaia-color-swatch[data-empty] { background: var(--blanc); }
 .gaia-color-swatch:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.gaia-color-swatch:has(:disabled) { opacity: 0.55; cursor: default; }
+.gaia-color-swatch:has(:disabled) { opacity: 0.5; cursor: default; }
 @supports (corner-shape: squircle) {
   .gaia-color-swatch { border-radius: 999px; corner-shape: squircle; }
 }

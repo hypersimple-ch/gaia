@@ -35,7 +35,7 @@ export default function BarreCompte() {
         account={{
           initials: "LM",
           address: "lea.martin@example.test",
-          detail: "12 % de crédits consommés",
+          detail: "12\u00a0% de crédits consommés",
           entries: [
             { id: "reglages", label: "Réglages", icon: "reglages", href: "#reglages" },
             { id: "administration", label: "Administration", icon: "admin", href: "#administration" },
