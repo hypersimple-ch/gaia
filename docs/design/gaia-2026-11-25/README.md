@@ -19,8 +19,9 @@ codés, mais ces points ont changé depuis. `DESIGN.md` fait foi ; pour un écra
   menu, l’entrée est en rouge, en dernier. Le dialogue s’ouvre avec le focus sur « Annuler ».
 - **Points de suspension.** Une commande n’en porte plus (« Supprimer », pas « Supprimer… »). « … » dit seulement
   qu’une action est en cours.
-- **Hauteurs.** Les boutons à texte font 36 px, 40 px au téléphone et 44 px à la connexion, dans les dialogues
-  aussi. Les lignes de tableau suivent leur contenu.
+- **Actions en texte.** « Modifier », « Renvoyer » et les autres sont en noir et soulignées, plus en bleu.
+- **Hauteurs.** Les boutons à texte font 36 px (40 px au téléphone), dans les dialogues aussi, et 44 px à la connexion.
+  Les lignes de tableau suivent leur contenu.
 - **Barre latérale.** « Réglages » et « Administration » sont dans le menu du compte, et « Mémoire » y viendra
   (#47). En bas, la ligne du compte montre l’adresse, pas un nom ni l’entreprise. La barre se replie en une bande
   de 64 px. La conversation ouverte est une pastille blanche en relief.
@@ -37,6 +38,8 @@ codés, mais ces points ont changé depuis. `DESIGN.md` fait foi ; pour un écra
 - **Mémoire dans la conversation.** L’interrupteur de la zone de saisie ne se verra qu’avant le premier message (#47).
 - **Crédits.** Il n’y a plus de budget attribué à chacun : tous partagent l’enveloppe du cycle, et l’administrateur
   peut fixer une limite individuelle. Les limites se modifient dans le tableau, sans dialogue ni motif.
+- **Catégorie d’une entrée de la mémoire.** Des boutons radio, chacun avec son explication, remplacent le contrôle à
+  segments (#46).
 - **Départ d’une personne.** On écrira son adresse e-mail, pas son nom (#55).
 - **Notifications.** Elles descendent en haut de la zone de travail, plus en bas.
 - **Chargement.** Un squelette de la même forme remplace la ligne « Chargement… ».

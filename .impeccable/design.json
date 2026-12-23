@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-23T15:38:49Z",
+  "generatedAt": "2026-12-23T15:45:28Z",
   "title": "Design System: Gaia — application",
   "extensions": {
     "colorMeta": {
@@ -321,7 +321,7 @@
       },
       "connexion-haut": {
         "role": "neutral",
-        "displayName": "Page de connexion, haut",
+        "displayName": "Fond clair de référence pour juger un logo",
         "canonical": "#E6EBF1",
         "tonalRamp": [
           "oklch(15% 0.00437 252.81)",
@@ -336,7 +336,7 @@
       },
       "connexion-milieu": {
         "role": "neutral",
-        "displayName": "Page de connexion, milieu",
+        "displayName": "Ancien milieu de la page de connexion, sans usage",
         "canonical": "#F3F5F8",
         "tonalRamp": [
           "oklch(15% 0.00204 258.32)",
@@ -419,7 +419,7 @@
       {
         "name": "carte-de-connexion",
         "value": "0 0.75rem 2rem #182B4412",
-        "purpose": "Une ombre large et légère, teintée à la couleur de l’espace. Les cartes de connexion, d’invitation et d’aperçu la partagent."
+        "purpose": "Une ombre large et légère, teintée à la couleur de l’espace. Les cartes de connexion et d’invitation la partagent."
       }
     ],
     "motion": [
@@ -488,11 +488,11 @@
         "value": "600px"
       },
       {
-        "name": "largeur-minimale",
+        "name": "tableau-compact-min",
         "value": "900px"
       },
       {
-        "name": "administration-serree",
+        "name": "tableau-compact-max",
         "value": "1100px"
       }
     ]
@@ -536,7 +536,7 @@
       "refersTo": "field",
       "description": "Un champ d’une ligne, 44 px de haut. En erreur : bordure et phrase sous le champ en rouge texte, à la place de l’aide ; une ligne est réservée.",
       "html": "<div class=\"ds-field\"><label for=\"ds-field-email\">Adresse e-mail</label><input id=\"ds-field-email\" type=\"email\" value=\"camille@menuiserie\" aria-invalid=\"true\" aria-describedby=\"ds-field-error\"><p id=\"ds-field-error\">Adresse incomplète.</p></div>",
-      "css": ".ds-field { font-family: Geist, system-ui, sans-serif; display: grid; gap: 6px; max-width: 320px; color: #0F1115; } .ds-field label { font-size: 0.875rem; font-weight: 500; line-height: 1.4; } .ds-field input { box-sizing: border-box; width: 100%; height: 44px; padding: 0 16px; border: 1px solid #757D89; border-radius: 12px; background: #FFFFFF; color: #0F1115; font: 400 0.9375rem/1.55 Geist, system-ui, sans-serif; transition: border-color 150ms ease, background-color 150ms ease; } .ds-field input:hover:not(:focus, [aria-invalid=\"true\"]) { background: #F1F4F8; border-color: #5B6270; } .ds-field input:focus { outline: 1px solid #1B2842; outline-offset: 0; } .ds-field input[aria-invalid=\"true\"] { border-color: #B9453B; } .ds-field p { margin: 0; min-height: 1.25rem; font-size: 0.875rem; line-height: 1.25rem; color: #B9453B; }\n@media (pointer: coarse) { .ds-field input { font-size: 1rem; } }\n@supports (corner-shape: squircle) { .ds-field input { border-radius: 999px; corner-shape: squircle; } }"
+      "css": ".ds-field { font-family: Geist, system-ui, sans-serif; display: grid; gap: 6px; max-width: 320px; color: #0F1115; } .ds-field label { font-size: 0.875rem; font-weight: 500; line-height: 1.4; } .ds-field input { box-sizing: border-box; width: 100%; height: 44px; padding: 0 16px; border: 1px solid #757D89; border-radius: 12px; background: #FFFFFF; color: #0F1115; font: 400 0.9375rem/1.55 Geist, system-ui, sans-serif; transition: border-color 150ms ease, background-color 150ms ease; } .ds-field input:hover:not(:focus, [aria-invalid=\"true\"]) { background: #F1F4F8; border-color: #5B6270; } .ds-field input:focus-visible { outline: 2px solid #1B2842; outline-offset: 2px; } .ds-field input[aria-invalid=\"true\"] { border-color: #B9453B; } .ds-field p { margin: 0; min-height: 1.25rem; font-size: 0.875rem; line-height: 1.25rem; color: #B9453B; }\n@media (pointer: coarse) { .ds-field input { font-size: 1rem; } }\n@supports (corner-shape: squircle) { .ds-field input { border-radius: 999px; corner-shape: squircle; } }"
     },
     {
       "name": "Saisie du chat",
@@ -544,15 +544,15 @@
       "refersTo": "chat-input",
       "description": "La boîte flottante où l’on écrit : le texte, puis le modèle et « Envoyer ». Son bord prend la couleur primaire quand on y écrit.",
       "html": "<div class=\"ds-composer\"><textarea rows=\"1\" aria-label=\"Votre message\" placeholder=\"Écrivez votre demande\"></textarea><div class=\"ds-composer-row\"><span>Modèle</span><button aria-label=\"Envoyer\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19V5M5 12l7-7 7 7\"/></svg></button></div></div>",
-      "css": ".ds-composer { font-family: Geist, system-ui, sans-serif; box-sizing: border-box; max-width: 720px; padding: 14px 10px 8px 12px; border: 1px solid #757D89; border-radius: 22px; background: #FFFFFF; color: #0F1115; box-shadow: 0 14px 34px rgba(15,17,21,.11), 0 2px 6px rgba(15,17,21,.05); } .ds-composer:focus-within { border-color: #263E6C; } .ds-composer textarea { box-sizing: border-box; display: block; width: 100%; min-height: 32px; padding: 0 4px; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: 400 0.9375rem/1.55 Geist, system-ui, sans-serif; } .ds-composer textarea::placeholder { color: #5B6270; } .ds-composer-row { display: flex; align-items: center; justify-content: space-between; padding-left: 4px; font-size: 0.84375rem; color: #5B6270; } .ds-composer button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: #263E6C; color: #FFFFFF; cursor: pointer; transition: transform 100ms ease-out, background-color 150ms ease; } .ds-composer button:hover { background: #475B82; } .ds-composer button:active { transform: scale(0.97); } .ds-composer button:focus-visible { outline: 2px solid #1B2842; outline-offset: 2px; }\n@media (prefers-reduced-motion: reduce) { .ds-composer button { transition: none; } .ds-composer button:active { transform: none; } }\n@supports (corner-shape: squircle) { .ds-composer { border-radius: 34px; corner-shape: squircle; } .ds-composer button { border-radius: 999px; corner-shape: squircle; } }"
+      "css": ".ds-composer { font-family: Geist, system-ui, sans-serif; box-sizing: border-box; max-width: 720px; padding: 14px 10px 8px 12px; border: 1px solid #757D89; border-radius: 22px; background: #FFFFFF; color: #0F1115; box-shadow: 0 14px 34px rgba(15,17,21,.11), 0 2px 6px rgba(15,17,21,.05); } .ds-composer:focus-within { border-color: #263E6C; } .ds-composer:has(textarea:focus-visible) { outline: 2px solid #1B2842; outline-offset: 2px; } .ds-composer textarea { box-sizing: border-box; display: block; width: 100%; min-height: 32px; padding: 0 4px; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: 400 0.9375rem/1.55 Geist, system-ui, sans-serif; } .ds-composer textarea::placeholder { color: #5B6270; } .ds-composer-row { display: flex; align-items: center; justify-content: space-between; padding-left: 4px; font-size: 0.84375rem; color: #5B6270; } .ds-composer button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: #263E6C; color: #FFFFFF; cursor: pointer; transition: transform 100ms ease-out, background-color 150ms ease; } .ds-composer button:hover { background: #475B82; } .ds-composer button:active { transform: scale(0.97); } .ds-composer button:focus-visible { outline: 2px solid #1B2842; outline-offset: 2px; }\n@media (prefers-reduced-motion: reduce) { .ds-composer button { transition: none; } .ds-composer button:active { transform: none; } }\n@supports (corner-shape: squircle) { .ds-composer { border-radius: 34px; corner-shape: squircle; } .ds-composer button { border-radius: 999px; corner-shape: squircle; } }"
     },
     {
       "name": "Ligne de la barre latérale",
       "kind": "nav",
       "refersTo": "sidebar-item",
-      "description": "Une conversation ou une page dans la barre latérale ; la ligne en cours est une pastille blanche en relief.",
-      "html": "<nav class=\"ds-nav\" aria-label=\"Exemple\"><a href=\"#\" aria-current=\"page\">Pièces de la clôture annuelle</a><a href=\"#\">Relance des fournisseurs</a></nav>",
-      "css": ".ds-nav { font-family: Geist, system-ui, sans-serif; display: grid; gap: 4px; width: 256px; padding: 12px; background: linear-gradient(#EEF2F6, #F7F9FB 60%); } .ds-nav a { box-sizing: border-box; display: flex; align-items: center; min-height: 34px; padding: 0 14px; border: 1px solid transparent; border-radius: 10px; color: #0F1115; font-size: 0.9375rem; line-height: 1.55; text-decoration: none; transition: background-color 150ms ease; } .ds-nav a:hover:not([aria-current]) { background: #D0D8E1; } .ds-nav a[aria-current] { border-color: #C3CCD7; background: #FFFFFF; font-weight: 500; box-shadow: 0 1px 2px rgba(15,17,21,.20), 0 3px 8px rgba(15,17,21,.14); } .ds-nav a:focus-visible { outline: 2px solid #1B2842; outline-offset: 2px; }\n@media (width < 48rem) { .ds-nav a { min-height: 44px; } }\n@supports (corner-shape: squircle) { .ds-nav a { border-radius: 999px; corner-shape: squircle; } }"
+      "description": "Une page dans la barre latérale ; la ligne en cours est une pastille blanche en relief.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Exemple\"><a href=\"#\" aria-current=\"page\">Espaces</a><a href=\"#\">Service IA</a></nav>",
+      "css": ".ds-nav { font-family: Geist, system-ui, sans-serif; display: grid; gap: 4px; width: 256px; padding: 12px; background: linear-gradient(#EEF2F6, #F7F9FB 60%); } .ds-nav a { box-sizing: border-box; display: flex; align-items: center; min-height: 34px; padding: 0 14px; border: 1px solid transparent; border-radius: 10px; color: #0F1115; font-size: 0.875rem; line-height: 1.55; text-decoration: none; transition: background-color 150ms ease; } .ds-nav a:hover:not([aria-current]) { background: #D0D8E1; } .ds-nav a[aria-current] { border-color: #C3CCD7; background: #FFFFFF; font-weight: 500; box-shadow: 0 1px 2px rgba(15,17,21,.20), 0 3px 8px rgba(15,17,21,.14); } .ds-nav a:focus-visible { outline: 2px solid #1B2842; outline-offset: 2px; }\n@media (width < 48rem) { .ds-nav a { min-height: 44px; } }\n@supports (corner-shape: squircle) { .ds-nav a { border-radius: 999px; corner-shape: squircle; } }"
     },
     {
       "name": "Signalement grave",
@@ -634,7 +634,7 @@
       },
       {
         "name": "La règle « l’ombre veut dire que ça flotte »",
-        "body": "Pas d’ombre sur une carte posée dans la page, un tableau, un encadré ou un bouton. Dans une barre latérale, une seule ligne en porte une : celle qui est en cours.",
+        "body": "Pas d’ombre sur un tableau, un encadré, un bouton ou une carte posée parmi d’autres contenus. Dans une barre latérale, une seule ligne en porte une : celle qui est en cours.",
         "section": "elevation"
       },
       {
@@ -672,7 +672,7 @@
       "Don't couper ni abréger un libellé de bouton ou d’entrée de menu : il revient à la ligne. Pas de « … » en fin de commande ; « … » dit seulement qu’une action est en cours.",
       "Don't ajouter une couleur de succès ou d’avertissement.",
       "Don't mettre le logo ou un avatar devant les réponses de Gaia.",
-      "Don't poser une ombre sur ce qui ne flotte pas, sauf la ligne en cours d’une barre latérale et la plaque d’un logo.",
+      "Don't poser une ombre sur ce qui ne flotte pas, sauf la ligne en cours d’une barre latérale, la plaque d’un logo et la carte de connexion.",
       "Don't reprendre les effets du site web : titres brouillés, boutons aimantés, flous.",
       "Don't montrer un mode sombre : il n’est pas dessiné, et la marque n’en a pas encore.",
       "Don't utiliser de code suisse (croix, rouge « suisse », Alpes).",

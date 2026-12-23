@@ -73,7 +73,7 @@ Les valeurs sont dans l’en-tête de `DESIGN.md`.
   des boutons à pictogramme du chat au survol. C’est une nuance de marque : elle garde sa clarté et prend la
   teinte de l’entreprise.
 - **Survols** (`survol-principal`, `survol-secondaire`, `survol-barre`) : le fond d’un bouton principal, d’un
-  bouton secondaire et d’une ligne de la barre latérale sous la souris.
+  bouton secondaire et d’un lien de la barre latérale sous la souris.
 
 ### Secondary
 - **Rouge** (`rouge`, `#D4574E`) : un trait ou un pictogramme, jamais un texte (3,98:1 sur blanc, calculé). Il
@@ -90,7 +90,7 @@ Les valeurs sont dans l’en-tête de `DESIGN.md`.
   dialogues (à 32 %).
 - **Blanc** (`blanc`) : la zone de travail, les cartes, les dialogues, les menus, la ligne en cours d’une barre
   latérale.
-- **Gris texte** (`gris-texte`) : texte secondaire (6,12:1 sur blanc, calculé), pictogrammes discrets, bordure
+- **Gris texte** (`gris-texte`) : texte secondaire (6,13:1 sur blanc, calculé), pictogrammes discrets, bordure
   des boutons secondaires, bord d’un champ survolé, remplissage des jauges.
 - **Gris champ** (`gris-champ`, `#757D89`) : bordure des champs, de la zone de saisie du chat, des cases et des
   boutons radio, interrupteur éteint, cadre d’une information (4,16:1 sur blanc, calculé). Dans un espace, il
@@ -230,8 +230,8 @@ Les espacements qui reviennent sont ceux de l’en-tête de `DESIGN.md` (`spacin
 ## Elevation & Depth
 
 À plat par défaut. La profondeur vient des filets et de deux fonds (la barre latérale, la zone blanche). L’ombre est
-réservée à ce qui flotte au-dessus de la page, avec deux exceptions en relief : la ligne en cours d’une barre
-latérale et la plaque blanche d’un logo.
+réservée à ce qui flotte au-dessus de la page, avec trois exceptions : la ligne en cours d’une barre latérale et la
+plaque blanche d’un logo, en relief, et la carte de connexion, seule sur sa page.
 
 ### Shadow Vocabulary
 - **Flottant** (`box-shadow: 0 14px 34px rgba(15,17,21,.11), 0 2px 6px rgba(15,17,21,.05)`) : la zone de saisie du
@@ -242,10 +242,10 @@ latérale et la plaque blanche d’un logo.
   d’une barre latérale (conversation ouverte, page ouverte), pastille blanche au contour `gris-contour`, dans
   l’application et dans la console ; et la plaque blanche d’un logo trop clair.
 - **Carte de connexion** (`box-shadow: 0 0.75rem 2rem #182B4412`) : une ombre large et légère, teintée à la couleur
-  de l’espace. Les cartes de connexion, d’invitation et d’aperçu la partagent.
+  de l’espace. Les cartes de connexion et d’invitation la partagent.
 
 ### Named Rules
-**La règle « l’ombre veut dire que ça flotte ».** Pas d’ombre sur une carte posée dans la page, un tableau, un encadré ou un bouton. Dans une barre latérale, une seule ligne en porte une : celle qui est en cours.
+**La règle « l’ombre veut dire que ça flotte ».** Pas d’ombre sur un tableau, un encadré, un bouton ou une carte posée parmi d’autres contenus. Dans une barre latérale, une seule ligne en porte une : celle qui est en cours.
 
 ## Shapes
 
@@ -259,7 +259,7 @@ de `DESIGN.md`.
 
 | Quoi | Rayon, angle continu | Repli, arc de cercle |
 |---|---|---|
-| Contrôles sur une ligne : boutons à texte, champs, recherche, lignes de la barre latérale, ligne du compte, suggestions | la moitié de la hauteur (`rounded.controle`) | 10 px (`rounded.controle-repli`) ; 12 px de 42 à 48 px de haut (`rounded.controle-haut-repli`) |
+| Contrôles sur une ligne : boutons à texte, champs, recherche, lignes de la barre latérale, ligne du compte, suggestions | la moitié de la hauteur (`rounded.controle`) | 10 ou 12 px selon le contrôle (`rounded.controle-repli`, `rounded.controle-haut-repli`) |
 | Boutons à pictogramme seul : envoyer, arrêter, revenir en bas, trois points, effacer une recherche | la moitié de la hauteur (`rounded.controle`) : un carré aux coins doux | 10 px (`rounded.controle-repli`) |
 | Petites étiquettes : étiquette de droit, « Par défaut », statut de la console | la moitié de la hauteur (`rounded.controle`) | 7 px (`rounded.etiquette-repli`) |
 | La zone de saisie du chat | 34 px (`rounded.saisie`) | 22 px (`rounded.saisie-repli`) |
@@ -349,8 +349,8 @@ Francs et calmes : un rectangle plein aux coins doux pour l’action principale,
   limites, « Actualiser les limites » réinitialise le brouillon ; le réessai de lecture, à côté de son message, le garde.
 - **Envoyer :** un carré de 36 px en couleur primaire. Tant qu’il n’y a rien à envoyer, il garde sa couleur, estompé.
   Pendant une réponse, il devient « Arrêter » : le même bouton, avec un carré à la place de la flèche.
-- **Désactivé :** estompé à 50 %. **En attente :** à 65 %, le bouton reste en place, garde le focus et ne peut pas être
-  pressé deux fois ; la place de l’anneau est réservée.
+- **Désactivé :** estompé à 50 %. **En attente :** le bouton reste en place, plus pâle, garde le focus et ne
+  peut pas être pressé deux fois ; la place de l’anneau est réservée.
 - **Appui :** le bouton rétrécit de 3 %, sauf en mouvement réduit.
 - **Focus :** anneau de 2 px, décalé de 2 px, dans une teinte foncée de la couleur primaire.
 
@@ -368,8 +368,8 @@ Francs et calmes : un rectangle plein aux coins doux pour l’action principale,
   « Annuler » et un rappel en gris texte. Sans bande d’en-tête, sans étiquette, sans ombre. La carte reste entière une
   fois l’action faite. Bordure rouge si l’action a échoué, même en partie, ou si son résultat est incertain. Pas encore
   codée (#48).
-- **Dialogue :** 520 px, bordure gris filet, ombre « posé au premier plan », boutons en bas à droite. Au téléphone, posé
-  au bas de l’écran, sur la largeur moins ses marges.
+- **Dialogue :** 520 px, bordure gris filet, ombre « posé au premier plan », boutons en bas à droite. Au téléphone,
+  posé au bas de l’écran, sur la largeur moins ses marges. Si la hauteur manque, il défile d’un seul tenant.
 - **Carte de connexion :** 420 px, même bordure, son ombre propre, marges intérieures de 32 px (20 px au téléphone).
 - **Menu :** bordure gris filet, ombre « flottant », éléments au rayon `element-de-menu`.
 - **Bande des crédits :** un seul cadre gris filet au rayon de surface, et ses nombres séparés par des filets.
@@ -384,7 +384,8 @@ Francs et calmes : un rectangle plein aux coins doux pour l’action principale,
   vaut pour plusieurs champs s’écrit une fois, sous le groupe (`GaiaFieldGroup`).
 - **Bouton intégré à un champ :** transparent au repos, au survol, au focus et à l’appui. L’œil du mot de passe garde sa
   position, son nom et son état.
-- **Adresse e-mail en lecture seule :** fond neutre, texte gris texte. À la connexion, elle est réunie avec « Modifier »
+- **Adresse e-mail en lecture seule :** fond neutre, texte gris texte. On peut la sélectionner pour la copier ; elle
+  n’est pas un arrêt du clavier, et le survol l’affiche en entier. À la connexion, elle est réunie avec « Modifier »
   dans une même bordure ; quand « Modifier » reçoit le focus au clavier, l’anneau entoure l’ensemble. Dans une
   invitation, elle porte un cadenas et n’a pas de bordure.
 - **Valeur à copier** (`CopyableField`) : fond neutre, bouton `copier` à droite ; après la copie, une coche et « Copié »
@@ -395,13 +396,15 @@ Francs et calmes : un rectangle plein aux coins doux pour l’action principale,
   l’anneau suit son libellé.
 
 ### Navigation
-- **Marque de l’espace :** en haut de la barre latérale et au-dessus de la carte de connexion. Le logo du client, seul ;
-  son nom ne s’affiche que s’il n’a pas de logo, si le logo ne se charge pas, ou si la console a coché « Afficher aussi
-  le nom de l’entreprise ». Un logo trop clair est remplacé, recoloré ou posé sur une plaque blanche : voir « Marque de
-  l’espace » dans `DESIGN.md`.
-- **Barre latérale :** lignes de 34 px au rayon de contrôle ; la ligne en cours est blanche, en relief, en graisse 500,
-  avec un contour `gris-contour` et l’ombre « ligne choisie ». « Nouvelle conversation » est un bouton secondaire ;
-  « Rechercher », un champ de 36 px. « Mémoire » est dans le menu du compte, plus dans la barre.
+- **Marque de l’espace :** en haut de la barre latérale et au-dessus de la carte de connexion. Le logo du client, seul
+  ; son nom ne s’affiche que s’il n’a pas de logo, si le logo ne se charge pas, ou si la console a coché « Afficher
+  aussi le nom de l’entreprise ». Le logo tient dans sa place sans être déformé, quelles que soient ses proportions.
+  Un logo trop clair est remplacé, recoloré ou posé sur une plaque blanche : voir « Marque de l’espace » dans
+  `DESIGN.md`.
+- **Barre latérale :** lignes de 34 px au rayon de contrôle ; la ligne en cours est blanche, en relief, en graisse
+  500, avec un contour `gris-contour` et l’ombre « ligne choisie ». « Nouvelle conversation » est un bouton secondaire
+  ; « Rechercher », un champ de 36 px. « Mémoire » est dans le menu du compte, plus dans la barre (#47, pas encore
+  codée).
 - **Barre repliée :** une bande de 64 px avec les mêmes commandes, dans le même ordre, en boutons de 40 px à infobulle.
 - **Tiroir :** au téléphone, la barre entre par la gauche et pousse la page, dont un bout reste visible sous un voile.
 - **Ligne du compte :** en bas de la barre, sous un filet : les initiales, l’adresse, une ligne de détail (les crédits
@@ -428,9 +431,9 @@ se modifie plus, et « Envoyer » est désactivé.
 - **Sources** (#41, pas encore codées) : repliées. À la fin de la réponse, un bouton « 3 sources » les déplie dessous,
   avec une phrase au passé qui dit ce que Gaia a consulté. Ce qui n’a pas pu être lu est toujours visible, dans un
   encadré.
-- **Sous une réponse :** une ligne discrète en gris texte : copier, refaire, « 3 sources », « Mémoire ». Les versions
-  d’une réponse se parcourent par deux flèches et un compteur (« 1 / 2 »), après « refaire ». Le modèle qui a répondu
-  n’est pas écrit.
+- **Sous une réponse :** une ligne discrète en gris texte : copier, refaire, « 3 sources », « Mémoire ». Les deux
+  derniers ne sont pas encore codés (#41, #47). Les versions d’une réponse se parcourent par deux flèches et un
+  compteur (« 1 / 2 »), après « Régénérer ». Le modèle qui a répondu n’est pas écrit.
 - **Modifier une demande :** elle est entourée d’un anneau en couleur primaire, et les messages qui la suivent sont
   estompés : l’envoi refait la suite.
 - **Contexte résumé :** « Début de la conversation résumé », dans un petit encadré gris filet qui se déplie.
@@ -485,13 +488,14 @@ n’a jamais de points de suspension, même si elle ouvre un dialogue : « … �
 - **Choix du modèle :** s’ouvre au-dessus de la zone de saisie. Par modèle : le nom en graisse 500, l’étiquette « Par
   défaut », une description courte et le coût relatif en gris texte ; le modèle choisi a un fond neutre et une coche en
   couleur primaire. En bas, après un filet, une phrase dit que le choix vaut pour les prochains messages.
-- **Actions d’une ligne** (conversation, personne, espace) : l’action principale de la ligne, s’il y en a une, est en
-  clair, en texte souligné ; les autres sont derrière trois points, au bout de la ligne. Dans l’historique, les trois
-  points se montrent au survol, au clavier et sur la conversation ouverte ; au toucher et dans un tableau, ils sont
-  toujours visibles.
-- **Menu du compte :** ouvert par la ligne du compte, au-dessus d’elle et aussi large qu’elle, ou par les initiales de la
-  barre repliée. En tête, l’adresse et le détail en gris texte ; puis « Réglages », « Administration », « Donner votre
-  avis », un filet et « Se déconnecter », chacun avec son pictogramme.
+- **Actions d’une ligne** (conversation, espace) : l’action principale de la ligne, s’il y en a une, est en clair, en
+  texte souligné ; les autres sont derrière trois points, au bout de la ligne. Une invitation montre ses trois actions
+  en clair. Dans l’historique, les trois points se montrent au survol, au clavier et sur la conversation ouverte ; au
+  toucher et dans un tableau, ils sont toujours visibles.
+- **Menu du compte :** ouvert par la ligne du compte, au-dessus d’elle et aussi large qu’elle, ou par les initiales de
+  la barre repliée. En tête, l’adresse et le détail en gris texte ; puis « Réglages », « Administration »
+  (administrateurs), « Donner votre avis » (si l’espace recueille les avis), un filet et « Se déconnecter », chacun
+  avec son pictogramme.
 - **Filtre d’une liste :** une liste déroulante de 36 px (`GaiaSelect`), avec son étiquette, qui dit le choix en cours.
 
 ### Recherche
@@ -590,7 +594,7 @@ mouvement réduit, rien ne se déplace ni ne change de taille : il reste au plus
 - **Don't** couper ni abréger un libellé de bouton ou d’entrée de menu : il revient à la ligne. Pas de « … » en fin de commande ; « … » dit seulement qu’une action est en cours.
 - **Don't** ajouter une couleur de succès ou d’avertissement.
 - **Don't** mettre le logo ou un avatar devant les réponses de Gaia.
-- **Don't** poser une ombre sur ce qui ne flotte pas, sauf la ligne en cours d’une barre latérale et la plaque d’un logo.
+- **Don't** poser une ombre sur ce qui ne flotte pas, sauf la ligne en cours d’une barre latérale, la plaque d’un logo et la carte de connexion.
 - **Don't** reprendre les effets du site web : titres brouillés, boutons aimantés, flous.
 - **Don't** montrer un mode sombre : il n’est pas dessiné, et la marque n’en a pas encore.
 - **Don't** utiliser de code suisse (croix, rouge « suisse », Alpes).
@@ -656,14 +660,15 @@ ticket décrit les états, les textes et le téléphone.
 - **Pourcentages :** « 42 % », avec une espace insécable. Jamais plus de 100 % à l’écran ; enveloppe à zéro : un tiret, pas de
   division.
 - **Crédits pour un collaborateur :** le pourcentage de sa limite individuelle, jamais de nombre de crédits.
-- **Dates et heures :** « 21 décembre à 14:05 » dans une phrase, « 21 décembre, 14:05 » dans une liste, « Aujourd’hui, 14:05 »
-  le jour même, à l’heure de Zurich. L’année s’ajoute si ce n’est pas l’année en cours, et toujours pour un cycle de crédits.
+- **Dates et heures :** « 21 décembre à 14:05 » dans une phrase ; « 21 décembre, 14:05 » dans une liste, où le jour
+  même s’écrit « Aujourd’hui, 14:05 ». Heure de Zurich. L’année s’ajoute si ce n’est pas l’année en cours, et toujours
+  pour un cycle de crédits.
 - **Pendant que Gaia travaille :** une ligne au présent à la place de la réponse, avec l’indicateur de travail. Elle disparaît
   au premier mot.
 - **Ce qui ne répond pas :** un contrôle désactivé est estompé ; un bouton en attente ne peut pas être pressé deux fois.
 - **Après une action hors du chat :** une notification à coche, en haut de la zone de travail, le temps de la lire.
 - **Mot de passe :** quand les réglages le proposeront, la ligne « Mot de passe » n’apparaîtra pas pour une personne qui ouvre
-  Gaia avec un compte tiers.
+  Gaia avec un compte tiers ; une phrase dira où il se change.
 - **Titre de l’onglet du navigateur :** la page, puis « Gaia » ou « Console Gaia ».
 - **Mouvement :** aucune animation décorative ; voir « Mouvement ».
 
@@ -704,7 +709,8 @@ Objectifs de conception, pas une conformité déclarée.
 - Jamais la couleur seule : un signalement a un pictogramme et une phrase ; un onglet choisi a un trait ; une jauge haute a un
   pictogramme.
 - Les pictogrammes sont des dessins au trait, jamais des caractères (« ⚠ », « ✓ ») ni des émojis.
-- Texte courant et texte secondaire à 4,5:1 au moins sur leur fond, au survol aussi ; bord d’un contrôle à 3:1. Pas de texte
+- Texte courant et texte secondaire à 4,5:1 au moins sur leur fond, au survol aussi. Le bord
+  d’un contrôle est à 3:1 au moins là où il est son seul repère (un champ, une case). Pas de texte
   en `gris-clair` ni en `gris-contour` sur fond blanc.
 - Une erreur de champ est annoncée et reliée à son champ ; elle dit le problème et quoi faire.
 - Cibles de 32 px au moins à la souris ; 44 px au toucher et sur l’écran de connexion.
@@ -745,7 +751,7 @@ L’interface parle à l’utilisateur ; `GLOSSARY.md` fixe les mots du projet.
 | « Designer » (étiquette de droit) | Autorisation designer |
 | « Modèle » | Nom de modèle affiché |
 | « Donner votre avis » | Avis d’utilisateur |
-| « Retirer de l’entreprise » | Départ définitif |
+| « Retirer de l’entreprise » (#55, pas encore codé) | Départ définitif |
 | « Compte Google pour vos outils » | compte Google connecté, distinct de l’Identité utilisateur |
 
 Le glossaire a encore « Souvenir épinglé » ; le ticket n° 47 écarte l’épinglage et aucun écran ne le montre.
