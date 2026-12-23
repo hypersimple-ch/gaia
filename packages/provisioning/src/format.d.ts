@@ -13,7 +13,7 @@ export function dayInList(value: Moment, now?: Moment): string;
 export function timeOfDay(value: Moment): string;
 /** A day of a credit cycle (« 2026-12-01 »), a calendar date always written with its year: « 1er décembre 2026 ». */
 export function cycleDay(isoDay: string): string;
-/** A number, thousands separated by an apostrophe (U+2019), decimals after a comma: « 12’000 », « 1’234,5 ». */
+/** A number, thousands separated by a no-break space (U+00A0), decimals after a comma: « 12 000 », « 1 234,5 ». */
 export function writtenNumber(value: number): string;
 /** A percentage, its sign after a no-break space (U+00A0): « 42 % ». */
 export function writtenPercent(value: number): string;

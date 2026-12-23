@@ -448,7 +448,7 @@ try {
   await dlg.getByRole('button', { name: 'Approuver et pousser' }).click();
   await dlg.waitFor({ state: 'detached' });
   await page.getByText('Affectation poussée vers l’espace.').waitFor();
-  await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByText('750 / 1\u2019200 crédits IA par million de tokens (entrée / sortie)').waitFor();
+  await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByText('750 / 1\u00a0200 crédits IA par million de tokens (entrée / sortie)').waitFor();
 
   // Verify 409 expectedRevision conflict displays visibly in <Notice error> inside AssignmentEditModal (never swallowed).
   await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByRole('button', { name: 'Modifier', exact: true }).click();
@@ -483,7 +483,7 @@ try {
 
   // Reload Alpes and confirm persisted tariffs, then check Jura tariffs remained 600 / 900.
   await page.reload();
-  await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByText('750 / 1\u2019200 crédits IA par million de tokens (entrée / sortie)').waitFor();
+  await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByText('750 / 1\u00a0200 crédits IA par million de tokens (entrée / sortie)').waitFor();
   await page.locator('.assignments-route-row:not(.assignments-route-unassigned)', { hasText: 'Condensation' }).getByText('250 / 600 crédits IA par million de tokens (entrée / sortie)').waitFor();
 
   await page.goto(`${origin}/workspaces/jura/catalogue`);
@@ -505,8 +505,8 @@ try {
   await page.waitForFunction(button => Object.keys(button).some(key => key.startsWith('__reactProps$')), await adjust.elementHandle());
   assert.deepEqual(await totals.locator('dt').allInnerTexts(), ['Cycle actuel (1er décembre 2026 – 1er janvier 2027)',
     'Niveau récurrent actuel', 'Supplément expirant au renouvellement', 'Prochain cycle dès le 1er janvier 2027']);
-  assert.deepEqual(await totals.locator('dd').allInnerTexts(), ['13\u2019500 crédits', '12\u2019000 crédits', '1\u2019500 crédits', '12\u2019000 crédits']);
-  assert.deepEqual(await page.locator('.provider-credit-totals').last().locator('dd').allInnerTexts(), ['13\u2019500 crédits', '12\u2019000 crédits']);
+  assert.deepEqual(await totals.locator('dd').allInnerTexts(), ['13\u00a0500 crédits', '12\u00a0000 crédits', '1\u00a0500 crédits', '12\u00a0000 crédits']);
+  assert.deepEqual(await page.locator('.provider-credit-totals').last().locator('dd').allInnerTexts(), ['13\u00a0500 crédits', '12\u00a0000 crédits']);
   assert.deepEqual(reported, [], 'Crédits IA s’ouvre sans erreur dans la console du navigateur');
   page.off('pageerror', pageError);
   page.off('console', consoleError);

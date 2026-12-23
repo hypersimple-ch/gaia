@@ -1131,7 +1131,8 @@ gardent leur aspect (décision du responsable du design, #317).
 **Dates, heures et nombres.** « 21 décembre à 14:05 » dans une phrase, « 21 décembre, 14:05 »
 dans une liste, « Aujourd’hui, 14:05 » le jour même. L'année s'ajoute si ce n'est pas l'année
 en cours, et toujours pour un cycle de crédits ; le premier du mois s'écrit « 1er ». Heure de
-Zurich. Les milliers se séparent par une apostrophe (12’000). Une espace insécable précède
+Zurich. Les milliers se séparent par une espace insécable (12 000). Un pourcentage s’écrit « 42 % »,
+avec une espace insécable avant « % ». Une espace insécable précède
 « ? », « ! », « : », « ; » et « » », et suit « « ».
 
 **Angles continus.** Toute forme arrondie a un angle continu (G2) :
@@ -1386,7 +1387,7 @@ qui est un lien fait de même.
 Dans la console fournisseur, réduire le texte visible au strict minimum : un
 paragraphe explicatif ou un texte d’information au-dessus d’un écran, d’un
 formulaire ou d’une section passe derrière `GaiaInfoButton` de `@gaia/ui`
-(bouton à pictogramme `info` qui ouvre le texte en infobulle flottante au survol,
+(bouton à pictogramme `info` qui ouvre le texte dans une explication flottante au survol,
 au focus clavier ou au clic/appui). Y garder en clair les états réels, les états
 vides, les messages de validation et les aides courtes de champ. Dans
 l’application, décider au cas par cas : ses phrases d’explication restent en clair.

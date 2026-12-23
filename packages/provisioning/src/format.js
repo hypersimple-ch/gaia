@@ -7,14 +7,14 @@
 // A value that is not a date, or not a number, is written as it was given, rather than breaking the page that
 // shows it.
 
-// A number, its thousands separated by an apostrophe (« 12’000 »), its decimals after a comma, up to the six
-// of a microcredit.
+// A number, its thousands separated by a no-break space (« 12 000 », U+00A0: a number is never cut between
+// two lines), its decimals after a comma, up to the six of a microcredit.
 export function writtenNumber(value) {
   if (value === null || !Number.isFinite(Number(value))) return String(value);
   const [whole, fraction] = Math.abs(value).toFixed(6).split('.');
   const decimals = fraction.replace(/0+$/, '');
   const sign = value < 0 && (Number(whole) || decimals) ? '-' : '';
-  return `${sign}${whole.replace(/\B(?=(\d{3})+$)/g, '\u2019')}${decimals ? `,${decimals}` : ''}`;
+  return `${sign}${whole.replace(/\B(?=(\d{3})+$)/g, '\u00a0')}${decimals ? `,${decimals}` : ''}`;
 }
 
 // A percentage: « 42 % ». A no-break space (U+00A0) keeps the sign on the line of its number.

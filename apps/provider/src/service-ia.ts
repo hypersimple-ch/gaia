@@ -97,7 +97,7 @@ function priceLines(prices: readonly PublishedPrice[]): CellLine[] {
   });
 }
 
-// A number of tokens: « 128’000 tokens ».
+// A number of tokens: « 128 000 tokens ».
 function tokenCount(count: number): string {
   return `${writtenNumber(count)} tokens`;
 }
