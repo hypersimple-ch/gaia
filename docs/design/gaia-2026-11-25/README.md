@@ -5,12 +5,51 @@ qui l'a relue le 25.11.2026. Elle accompagne `DESIGN.md` et les
 maquettes du tour 10. Les règles fonctionnelles restent celles des tickets ; cette livraison ne
 porte que sur l'aspect et l'affichage. Alain et Julien n'ont rien vu.*
 
+*Ajouté le 23.12.2026 : la liste « Ce que les maquettes ne montrent plus », ci-dessous, et le tableau du
+point 1. Le reste de la note date du 25.11.2026 et n’est pas mis à jour : pour l’état actuel, lire
+[`DESIGN.md`](../../../DESIGN.md), puis le [guide complet](../../../.impeccable/design-full.md).*
+
+## Ce que les maquettes ne montrent plus
+
+Relevé du 23.12.2026. Les 18 écrans du tour 10 restent utiles pour l’intention et pour les écrans pas encore
+codés, mais ces points ont changé depuis. `DESIGN.md` fait foi ; pour un écran à venir, la note
+« Interface » de son ticket l’emporte aussi.
+
+- **Actions destructives.** Un bouton qui supprime ou qui coupe est rouge pâle à texte rouge, plus noir. Dans un
+  menu, l’entrée est en rouge, en dernier. Le dialogue s’ouvre avec le focus sur « Annuler ».
+- **Points de suspension.** Une commande n’en porte plus (« Supprimer », pas « Supprimer… »). « … » dit seulement
+  qu’une action est en cours.
+- **Hauteurs.** Les boutons à texte font 36 px, 40 px au téléphone et 44 px à la connexion, dans les dialogues
+  aussi. Les lignes de tableau suivent leur contenu.
+- **Barre latérale.** « Réglages » et « Administration » sont dans le menu du compte, et « Mémoire » y viendra
+  (#47). En bas, la ligne du compte montre l’adresse, pas un nom ni l’entreprise. La barre se replie en une bande
+  de 64 px. La conversation ouverte est une pastille blanche en relief.
+- **Téléphone.** Tous les écrans existent à 390 px, avec les mêmes informations ; la barre y est un tiroir.
+- **Marque de l’espace.** Le logo s’affiche seul ; le nom de l’entreprise n’apparaît que s’il n’y a pas de logo, ou
+  si la console l’a demandé.
+- **Couleur du client.** Elle est corrigée quand elle se verrait mal, et elle teinte la barre, la bulle, les bords
+  des champs et les initiales.
+- **Sous une réponse.** La ligne « Mémoire utilisée · Modèle » n’existe plus. Les sources seront repliées derrière un
+  bouton « 3 sources » (#41), et la mémoire derrière « Mémoire » (#47).
+- **Pendant que Gaia travaille.** L’orbe animée est remplacée par l’anneau de Gaia, avec « Gaia réfléchit… ».
+- **Carte de confirmation.** Plus de bande grise ni d’étiquette « À confirmer » ; la carte reste entière une fois
+  l’action faite (#48).
+- **Mémoire dans la conversation.** L’interrupteur de la zone de saisie ne se verra qu’avant le premier message (#47).
+- **Crédits.** Il n’y a plus de budget attribué à chacun : tous partagent l’enveloppe du cycle, et l’administrateur
+  peut fixer une limite individuelle. Les limites se modifient dans le tableau, sans dialogue ni motif.
+- **Départ d’une personne.** On écrira son adresse e-mail, pas son nom (#55).
+- **Notifications.** Elles descendent en haut de la zone de travail, plus en bas.
+- **Chargement.** Un squelette de la même forme remplace la ligne « Chargement… ».
+- **Renommer.** Le titre devient un champ là où il est affiché, dans l’historique aussi, sans boutons.
+- **Dates et nombres.** « 21 décembre à 14:05 », « 12 000 », « 42 % ».
+
 ## 1. Ce que contient la livraison
 
 | Fichier | À quoi il sert |
 |---|---|
-| [`DESIGN.md`](../../../DESIGN.md) | Référence de l’espace d’entreprise et section distincte pour la console fournisseur actuelle. |
-| `.impeccable/design.json` | Le fichier que l'outil lit avec `DESIGN.md` : les mêmes règles, plus douze composants en HTML et CSS. Il ne se lit pas à la main. |
+| [`DESIGN.md`](../../../DESIGN.md) | La référence : les valeurs, les fiches des composants et les règles, pour l’application et la console. |
+| [`.impeccable/design-full.md`](../../../.impeccable/design-full.md) | Le guide complet : l’intention, les sections citées plus bas (« Shapes », « Textes de l’interface »…) et la console fournisseur. |
+| `.impeccable/design.json` | Le fichier que l'outil lit avec `DESIGN.md` : les mêmes règles, plus dix composants en HTML et CSS. Il ne se lit pas à la main. |
 | `docs/design/gaia-2026-11-25/interface/tour-10-2026-11-25/` | Les 18 écrans en HTML, à ouvrir par double-clic après téléchargement, et leur `LISEZ-MOI.md` (ce qui a changé, ce qui a été vérifié). |
 | `docs/design/gaia-2026-11-25/README.md` | Cette note. |
 
