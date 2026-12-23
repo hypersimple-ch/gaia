@@ -5,6 +5,7 @@ import { cycleDay, writtenNumber } from '@gaia/provisioning/format';
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ProviderCredits } from '../../../../src/workspaces';
+import { sessionExpiredPath } from '../../../../src/sign-in-path';
 
 function isoDate(date: Date): string {
   const year = date.getFullYear();
@@ -92,7 +93,7 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
     setMessage('');
     try {
       const response = await fetch(action, { method: 'POST', body });
-      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 401) { window.location.assign(sessionExpiredPath); return; }
       if (!response.ok) {
         setMessage(await response.text() || 'Demande refusée. Actualisez la page.');
         setUncertain(true);

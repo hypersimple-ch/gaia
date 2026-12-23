@@ -58,23 +58,57 @@ body {
   line-height: 1.55;
 }
 
+/* The tabs stay on one row: when they do not all fit, the row scrolls sideways, without a scrollbar
+   (DESIGN.md). A box that scrolls cuts what goes past it: the row keeps room, inside itself, for what
+   surrounds its tabs (the ring of their focus, 2px wide and 2px away; on a touch screen, their zone of
+   44px), and its margins take that room back, so that nothing moves around it. Its height is that of its
+   tabs: a block size given to the row (the bar of the Administration) is that of its content. */
 .gaia-tab-navigation {
+  --gaia-tab-room: 0.25rem;
+  /* How far the rule under the tabs runs past them, at both ends: the inline padding of a row that is a
+     bar from edge to edge. */
+  --gaia-tab-rule-bleed: 0px;
   display: flex;
-  flex-wrap: wrap;
-  /* 0.75rem between wrapped rows, so the underline never touches the next row. */
-  gap: 0.75rem 1.5rem;
+  gap: 1.5rem;
+  box-sizing: content-box;
   /* The first tab's text lines up with the page text: its inline padding sits outside. */
-  margin-inline-start: -0.625rem;
-  border-block-end: 1px solid var(--border);
+  margin: calc(-1 * var(--gaia-tab-room)) 0;
+  margin-inline-start: calc(-0.625rem - var(--gaia-tab-room));
+  padding: var(--gaia-tab-room) 0;
+  padding-inline-start: var(--gaia-tab-room);
+  /* The rule under the tabs, where the underline of a tab covers it. A border would lie outside what the
+     row shows of its tabs. */
+  background: linear-gradient(var(--border), var(--border)) no-repeat content-box border-box;
+  background-position: calc(-1 * var(--gaia-tab-rule-bleed)) 100%;
+  background-size: calc(100% + 2 * var(--gaia-tab-rule-bleed)) 1px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  /* A tab brought into view, chosen or with the focus, stops before the edge that fades. */
+  scroll-padding-inline: calc(3rem + var(--gaia-tab-room));
+}
+.gaia-tab-navigation::-webkit-scrollbar { display: none; }
+
+/* The edge towards which tabs remain fades over 48px: the component tells which (tab-navigation.tsx). At its
+   start, the row begins with the room it keeps. A mask reads only how opaque its colour is: any plain one
+   shows the row. */
+.gaia-tab-navigation[data-gaia-tabs-remain="after"] {
+  mask-image: linear-gradient(to left, transparent, var(--foreground) 3rem);
+}
+.gaia-tab-navigation[data-gaia-tabs-remain="before"] {
+  mask-image: linear-gradient(to right, transparent var(--gaia-tab-room), var(--foreground) calc(3rem + var(--gaia-tab-room)));
+}
+.gaia-tab-navigation[data-gaia-tabs-remain="both"] {
+  mask-image: linear-gradient(to right, transparent var(--gaia-tab-room), var(--foreground) calc(3rem + var(--gaia-tab-room)), var(--foreground) calc(100% - 3rem), transparent);
 }
 
 .gaia-tab-navigation > a {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 0.5rem;
   padding: 0 0.625rem 0.6875rem;
-  margin-block-end: -1px;
   border-block-end: 2px solid transparent;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 0.875rem;
   font-weight: 500;
@@ -85,6 +119,21 @@ body {
 
 .gaia-tab-navigation > a:hover {
   text-decoration: none;
+}
+
+/* At the end of the row, the room for the ring of the last tab scrolls with it. */
+.gaia-tab-navigation > a:last-child { margin-inline-end: var(--gaia-tab-room); }
+
+/* On a touch screen, an invisible zone of 44px surrounds each tab, which keeps its look: it is centred on
+   the tab, the 2px of its underline included. */
+@media (pointer: coarse) {
+  .gaia-tab-navigation { --gaia-tab-room: 0.375rem; }
+  .gaia-tab-navigation > a { position: relative; }
+  .gaia-tab-navigation > a::after {
+    content: "";
+    position: absolute;
+    inset: calc((100% - 2.75rem) / 2 + 1px) 0 calc((100% - 2.75rem) / 2 - 1px);
+  }
 }
 
 @media (hover: hover) {
@@ -155,6 +204,10 @@ body {
 }
 
 @media (forced-colors: active) {
+  /* Forced colours take a background away: the row keeps its rule, in the colour of the text, and gives its
+     tabs back to them. */
+  .gaia-tab-navigation { forced-color-adjust: none; background-image: linear-gradient(CanvasText, CanvasText); }
+  .gaia-tab-navigation > a { forced-color-adjust: auto; }
   .gaia-tab-navigation::before,
   .gaia-tab-navigation::after { content: none; }
   .gaia-tab-navigation > a:not([aria-current="page"]) {

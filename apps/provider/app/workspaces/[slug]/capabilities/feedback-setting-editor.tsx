@@ -4,6 +4,7 @@ import { ActionButton, ActionToast, GaiaSwitch, Notice } from '@gaia/ui';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { FeedbackSetting } from '../../../../src/workspaces';
+import { sessionExpiredPath } from '../../../../src/sign-in-path';
 
 // « Recueillir les avis » of an espace (#238). A change leaves at once, without a confirmation dialog; the
 // interrupteur only ever shows the state the espace confirmed. Without a state read in the espace, « État
@@ -39,7 +40,7 @@ export function FeedbackSettingEditor({ slug, csrf, initialSetting }: { slug: st
       const response = await fetch(`/api/workspaces/${encodeURIComponent(slug)}/feedback`, {
         method: 'POST', body: new URLSearchParams({ csrf, enabled: String(enabled) }),
       });
-      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 401) { window.location.assign(sessionExpiredPath); return; }
       if (!response.ok) throw new Error('Modification non confirmée.');
       const applied: FeedbackSetting = await response.json();
       if (applied.enabled !== enabled) throw new Error('Modification non confirmée.');

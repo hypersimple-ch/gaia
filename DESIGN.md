@@ -1198,6 +1198,9 @@ Dans « Espaces », le tableau occupe toute la largeur du contenu ; la recherche
 fait 28 rem au plus, le filtre d’état la suit et « Créer un espace » reste au bord
 droit ; les actions directes de ligne sont du texte souligné, sans
 contour au repos, et les commandes secondaires restent dans le menu à droite.
+Dans la liste des espaces, l’explication d’un état s’ouvre par un bouton ⓘ placé
+après lui. Seule l’action à faire est soulignée ; le nom et l’adresse se soulignent
+au survol et au focus.
 Les cellules d’une ligne s’alignent en haut, leurs premières lignes à la même
 hauteur ; un lien ou une action plus haut qu’une ligne de texte garde sa cible,
 centrée sur cette première ligne. Une action de ligne, lien ou bouton
@@ -1238,6 +1241,9 @@ Libellés, consignes et familles de statuts sont ceux de la liste « Espaces ».
 « Invitation transmise » et « Renouvellement refusé » n’ont pas de bandeau, et
 l’onglet « Accès » ne répète pas une consigne déjà affichée dans le bandeau. Ce
 statut est un état réel : il reste en clair, pas derrière `GaiaInfoButton`.
+Tant que le provisionnement d’un espace n’est pas confirmé, sa fiche ne montre
+sous les onglets que l’encadré qui le dit ; « Apparence » y ajoute les valeurs
+demandées à la création.
 
 Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou
 animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris
@@ -1264,6 +1270,8 @@ Quand la session n’est plus valable (une interface répond 401), la page part 
 l’écran de connexion, qui dit « Votre session a expiré. Reconnectez-vous pour
 continuer. » : ni erreur ni « Réessayer » dans la page, qui ne pourraient pas
 marcher. Un brouillon en cours est perdu.
+Dans la console, l’écran de connexion annonce aussi une session expirée à
+l’ouverture d’une page.
 Dans Crédits sans cycle actif, garder l’en-tête inchangé pendant cette actualisation ;
 n’y proposer le pictogramme de reprise (nom accessible « Réessayer ») qu’en cas d’échec.
 
@@ -1274,6 +1282,8 @@ Au survol d’un onglet inactif, le texte prend progressivement une teinte
 intermédiaire et un second soulignement plus discret glisse vers cet onglet,
 sans déplacer l’indicateur de sélection. Entre deux onglets inactifs, il glisse
 directement de l’un à l’autre. En mouvement réduit, il apparaît sans glisser.
+Au téléphone, les onglets restent sur une rangée qui défile au doigt ; le bord
+vers lequel il reste des onglets s’efface sur 48 px.
 
 Pendant une action, réserver la place du libellé et de l’indicateur. La commande
 en attente reste la cible du pointeur et garde le focus ; un second appui ne

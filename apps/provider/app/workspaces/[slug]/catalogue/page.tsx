@@ -14,6 +14,7 @@ export default async function CataloguePage({ params, searchParams }: {
   searchParams: Promise<WorkspaceSearchParams>;
 }) {
   const { auth, runtime, workspace, slug } = await requireWorkspace(params);
+  // The fiche shows these settings once the provisioning of the espace is confirmed: before, nothing is read.
   const editable = canEditWorkspaceSettings(workspace);
   const services = editable
     ? listServicesWithConnections(runtime.aiServices, connection => ({
@@ -32,18 +33,14 @@ export default async function CataloguePage({ params, searchParams }: {
   }
   return (
     <WorkspaceSheet workspace={workspace} section="catalogue" csrf={auth.session.csrf} email={auth.email} searchParams={await searchParams}>
-      {editable ? (
-        <AssignmentsEditor
-          slug={slug}
-          workspaceName={workspace.name}
-          csrf={auth.session.csrf}
-          services={services}
-          assignments={assignments}
-          settings={settings}
-        />
-      ) : (
-        <p>Confirmez le provisionnement de l’espace avant de configurer ses routes IA.</p>
-      )}
+      <AssignmentsEditor
+        slug={slug}
+        workspaceName={workspace.name}
+        csrf={auth.session.csrf}
+        services={services}
+        assignments={assignments}
+        settings={settings}
+      />
     </WorkspaceSheet>
   );
 }

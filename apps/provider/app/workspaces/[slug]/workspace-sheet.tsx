@@ -12,20 +12,25 @@ import './workspace-sheet.css';
 // Assistance returns with the assistance itself (#56, #205).
 const sections = ['branding', 'access', 'capabilities', 'catalogue', 'credits'] as const;
 
-export function WorkspaceSheet({ workspace, csrf, email, section, searchParams, children }: {
+export function WorkspaceSheet({ workspace, csrf, email, section, searchParams, unconfirmed, children }: {
   workspace: Workspace;
   csrf: string;
   email: string;
   section: WorkspaceSection;
   searchParams: WorkspaceSearchParams;
+  // What the section shows of an espace whose provisioning is not confirmed, in place of its settings: nothing,
+  // unless it has something to show that does not come from the espace (« Apparence »).
+  unconfirmed?: ReactNode;
+  // The settings of the section: shown once the provisioning of the espace is confirmed.
   children: ReactNode;
 }) {
   const { slug, name, origin } = workspace;
+  const editable = canEditWorkspaceSettings(workspace);
   const back = workspaceSheetBack(searchParams, slug);
   const services = searchParams.depuis === 'connexion' ? listServicesWithConnections(providerRuntime().aiServices) : [];
   const provenance = workspaceSheetProvenance(searchParams, slug, services);
   const href = (selected: WorkspaceSection) => workspaceSheetHref(slug, selected, searchParams);
-  const clientHref = origin && canEditWorkspaceSettings(workspace) ? origin : undefined;
+  const clientHref = origin && editable ? origin : undefined;
   const showProvenance = provenance.kind === 'connection';
   const hasRecovery = hasWorkspaceRecovery(workspace, searchParams);
   const status = workspaceSheetStatus(workspace, Date.now());
@@ -69,12 +74,15 @@ export function WorkspaceSheet({ workspace, csrf, email, section, searchParams, 
             </a>
           ))}
         </GaiaTabNavigation>
-        {!canEditWorkspaceSettings(workspace) && (
+        {/* While the provisioning of the espace is not confirmed, the fiche says so once, here, and shows none of
+            the settings of the section (#365): no heading without content, no sentence that repeats the encadré.
+            The name of the tab is still announced. */}
+        {!editable && (
           <Notice note>Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.</Notice>
         )}
         <section className="sheet-content" aria-labelledby="sheet-section-title">
           <h2 id="sheet-section-title" className="sr-only">{workspaceSectionLabels[section]}</h2>
-          {children}
+          {editable ? children : unconfirmed}
         </section>
       </div>
     </ProviderConsole>

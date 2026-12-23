@@ -6,7 +6,11 @@ import { Popover } from "./hidden-close";
 import { Pictogram } from "./notice";
 import { useScreenTheme } from "./screen-theme";
 
-/** Discreet info icon button that reveals explanatory copy in a floating overlay on hover, focus, or press. */
+/**
+ * Discreet info icon button that reveals explanatory copy in a floating overlay on hover, focus, or press.
+ * Escape closes the overlay and goes no further: the focus stays on the button, and what holds the button (a
+ * dialog, the drawer of a phone) stays open.
+ */
 export function GaiaInfoButton({
   children,
   label = "Informations",
@@ -20,6 +24,7 @@ export function GaiaInfoButton({
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusFrame = useRef<number | null>(null);
   const theme = useScreenTheme();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -37,7 +42,40 @@ export function GaiaInfoButton({
     closeTimer.current = setTimeout(() => setHovered(false), 150);
   }
 
-  useEffect(() => cancelClose, []);
+  function cancelFocusOpen() {
+    if (focusFrame.current !== null) {
+      cancelAnimationFrame(focusFrame.current);
+      focusFrame.current = null;
+    }
+  }
+
+  // The keyboard reaches a button under the bottom of the window: the browser scrolls the page to it, and a page
+  // that scrolls closes the overlay. So the focus opens the overlay at the next frame, once the page has told
+  // that it scrolled.
+  function followFocus(isFocused: boolean) {
+    cancelFocusOpen();
+    if (!isFocused) {
+      setFocused(false);
+      return;
+    }
+    focusFrame.current = requestAnimationFrame(() => {
+      focusFrame.current = null;
+      setFocused(true);
+    });
+  }
+
+  function close() {
+    cancelClose();
+    cancelFocusOpen();
+    setPinned(false);
+    setHovered(false);
+    setFocused(false);
+  }
+
+  useEffect(() => () => {
+    cancelClose();
+    cancelFocusOpen();
+  }, []);
 
   const isOpen = hovered || focused || pinned;
 
@@ -58,14 +96,21 @@ export function GaiaInfoButton({
             scheduleHoverLeave();
           }
         }}
-        onFocusChange={(isFocused) => setFocused(isFocused)}
-        onPress={() => {
-          cancelClose();
-          if (pinned) {
-            setPinned(false);
-            setHovered(false);
-            setFocused(false);
+        onFocusChange={followFocus}
+        onKeyDown={(event) => {
+          // Any other key is not the button's: a table moves its focus with the arrows, a dialog closes on Escape.
+          if (event.key === "Escape" && isOpen) {
+            event.preventDefault();
+            close();
           } else {
+            event.continuePropagation();
+          }
+        }}
+        onPress={() => {
+          if (pinned) {
+            close();
+          } else {
+            cancelClose();
             setPinned(true);
           }
         }}
@@ -81,12 +126,7 @@ export function GaiaInfoButton({
         className="gaia-info-popover"
         style={theme}
         onOpenChange={(next) => {
-          if (!next) {
-            cancelClose();
-            setPinned(false);
-            setHovered(false);
-            setFocused(false);
-          }
+          if (!next) close();
         }}
       >
         <div

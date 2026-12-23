@@ -11,6 +11,7 @@ import type { AiAssignment, StoredChatSettings } from '../../../../src/ai-assign
 import { buildAssignmentPreview, type AssignmentPreview, type AssignmentPreviewSnapshot } from '../../../../src/assignment-preview';
 import { singletonUsages, usageLabels, type AiUsage } from '../../../../src/ai-usages';
 import { buildRouteRows, partitionAssignmentError, partitionChatSettingsError } from '../../../../src/routes-ia';
+import { sessionExpiredPath } from '../../../../src/sign-in-path';
 
 type Connection = { id: string; serviceId: string; label: string; models: AiRegisteredModel[] };
 type Service = { id: string; label: string; endpoint: string; connections: Connection[] };
@@ -365,7 +366,7 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
     setFieldError(undefined);
     try {
       const response = await fetch(action, { method: 'POST', body });
-      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 401) { window.location.assign(sessionExpiredPath); return; }
       if (response.status === 400 || response.status === 409) {
         const refusal = await response.json() as { error: string; field?: string };
         const partitioned = partitionAssignmentError(refusal, { showDescription: usage === 'chat' });
@@ -522,7 +523,7 @@ function ChatSettingsForm({ slug, csrf, assignments, settings, readFailed, refre
     setFieldError(undefined);
     try {
       const response = await fetch(`${action}/chat`, { method: 'POST', body: new URLSearchParams({ csrf, settings: JSON.stringify(next) }) });
-      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 401) { window.location.assign(sessionExpiredPath); return; }
       if (response.status === 400) {
         const refusal = await response.json() as { error: string; field?: string };
         const partitioned = partitionChatSettingsError(refusal);
@@ -647,7 +648,7 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
     setFieldError(undefined);
     try {
       const response = await fetch(`/api/workspaces/${encodeURIComponent(slug)}/assignments`, { method: 'POST', body });
-      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 401) { window.location.assign(sessionExpiredPath); return; }
       if (response.status === 400 || response.status === 409) {
         const refusal = await response.json() as { error: string; field?: string };
         const partitioned = partitionAssignmentError(refusal, { showDescription: isChat });

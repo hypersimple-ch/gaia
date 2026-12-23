@@ -663,14 +663,16 @@ try {
   await page.getByRole('navigation', { name: 'Fil d’Ariane' }).getByRole('link', { name: 'Espaces', exact: true }).click();
   await page.waitForURL(url => url.pathname === '/' && url.searchParams.get('vue') === 'invitation-prete' && url.searchParams.get('q') === 'alpes');
   assert.equal(await page.getByRole('searchbox', { name: 'Rechercher un espace' }).inputValue(), 'alpes');
-  assert.match(await page.getByRole('button', { name: /État/i }).innerText(), /Invitation prête/);
+  assert.match(await page.getByRole('button', { name: /État/ }).innerText(), /Invitation prête/);
 
   // Blocked space (Rhône): motivated unavailability, zero Connexions section, zero key input/value.
   await page.goto(`${origin}/workspaces/${blockedSpace.slug}/catalogue`);
   await page.getByRole('heading', { name: 'Rhône', level: 1 }).waitFor();
   await page.getByRole('heading', { name: 'Routes IA', exact: true }).waitFor();
   await page.getByText('Échec du déploiement.', { exact: true }).waitFor();
-  await page.getByText('Confirmez le provisionnement de l’espace avant de configurer ses routes IA.').waitFor();
+  // Under the tabs, the encadré of an espace not confirmed, alone (#365).
+  await page.getByText('Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.', { exact: true }).waitFor();
+  assert.deepEqual(await page.locator('.sheet-content').getByRole('heading').allInnerTexts(), ['Routes IA']);
   assert.equal(await page.getByRole('heading', { name: /Connexions/i }).count(), 0);
   assert.equal(await page.locator('.sheet-content input[type="password"]').count(), 0);
   assert.equal(await page.locator('input[name="key"]').count(), 0);

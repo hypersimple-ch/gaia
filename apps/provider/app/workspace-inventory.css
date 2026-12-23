@@ -59,14 +59,32 @@
   min-block-size: 2rem;
 }
 
+/* Only the action to take is underlined at rest (#363): the name and the address of an espace are underlined
+   under the mouse and at the focus of the keyboard, where they show that they are links. */
+.inventory-workspace-name,
+.inventory-origin-link { text-decoration: none; }
+:is(.inventory-workspace-name, .inventory-origin-link):focus-visible { text-decoration: underline; }
+@media (hover: hover) {
+  :is(.inventory-workspace-name, .inventory-origin-link):hover { text-decoration: underline; }
+}
+
 .inventory-table tr:has(.inventory-workspace-name:target) > td { background: var(--neutral-surface); }
+
+/* A status and the ⓘ that opens its explanation (#363), on one line that stays beside the label « État » of a
+   stacked row. The ⓘ sits on the first line of the status, as the one that follows a heading
+   (.gaia-heading-info of @gaia/ui): the line of a cell of the table, 14 px × 1.55. Both classes, so that this
+   layout wins over the one of @gaia/ui whatever the order of the two style sheets. */
+.gaia-heading-info.inventory-status-line {
+  --gaia-heading-line: calc(0.875rem * 1.55);
+  display: inline-flex;
+  vertical-align: top;
+}
 
 .inventory-status {
   display: inline-flex;
   align-items: flex-start;
   gap: 0.5rem;
   font-weight: 600;
-  vertical-align: middle;
 }
 
 /* The wheel of a status in progress, 16 px, sits on the first line of the label as a pictogram does. */

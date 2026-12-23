@@ -4,6 +4,7 @@ import { ActionButton, ActionToast, GaiaModal, Notice } from '@gaia/ui';
 import { useState } from 'react';
 import { settingAfterRead, type GoogleLoginSetting } from '../../../../src/google-login-setting';
 import { useAccessRefresh } from './access-refresh';
+import { sessionExpiredPath } from '../../../../src/sign-in-path';
 
 // The Google login of an espace. The page is read again from the one ⟳ of the tab (#354): none here. Without a
 // state read in the espace, after a read that failed or a change that was not confirmed, « État indisponible »
@@ -33,7 +34,7 @@ export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConf
       const response = await fetch(`/api/workspaces/${encodeURIComponent(slug)}/google-login`, {
         method: 'POST', body: new URLSearchParams({ csrf, google: String(google), revision: String(setting.revision) }),
       });
-      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 401) { window.location.assign(sessionExpiredPath); return; }
       if (!response.ok) throw new Error(await response.text() || 'Modification non confirmée.');
       const applied: GoogleLoginSetting = await response.json();
       if (applied.google !== google || applied.revision !== setting.revision + 1) throw new Error('Modification non confirmée.');

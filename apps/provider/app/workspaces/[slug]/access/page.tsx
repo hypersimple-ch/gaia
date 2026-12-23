@@ -12,10 +12,11 @@ export const generateMetadata = workspaceSheetMetadata('access');
 
 export default async function AccessPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<WorkspaceSearchParams> }) {
   const { auth, runtime, workspace, slug } = await requireWorkspace(params);
-  const editable = canEditWorkspaceSettings(workspace);
   const reissuable = reissueStatuses.includes(workspace.status);
+  // The fiche shows these settings once the provisioning of the espace is confirmed: before, nothing is asked
+  // of the espace.
   let setting;
-  if (editable) {
+  if (canEditWorkspaceSettings(workspace)) {
     try { setting = await runtime.workspaces.readGoogleLoginSetting(slug); } catch { /* The instance may be temporarily unavailable. */ }
   }
   return (
@@ -35,16 +36,12 @@ export default async function AccessPage({ params, searchParams }: { params: Pro
       <section className="gaia-form" aria-labelledby="methods-title">
         <div className="gaia-heading-info">
           <h3 id="methods-title">Méthodes de connexion à Gaia</h3>
-          {editable && (
-            <GaiaInfoButton label="Informations sur les méthodes de connexion">
-              <p>Les membres peuvent se connecter avec leur mot de passe. La connexion Google est indépendante de l’autorisation des outils Google.</p>
-            </GaiaInfoButton>
-          )}
+          <GaiaInfoButton label="Informations sur les méthodes de connexion">
+            <p>Les membres peuvent se connecter avec leur mot de passe. La connexion Google est indépendante de l’autorisation des outils Google.</p>
+          </GaiaInfoButton>
         </div>
-        {editable ? (
-          <GoogleLoginEditor key={slug} slug={slug} name={workspace.name} csrf={auth.session.csrf}
-            initialSetting={setting} brokerConfigured={!!runtime.googleBroker} />
-        ) : <p className="provider-muted provider-prose">Réglages de connexion indisponibles&nbsp;: le provisionnement de l’espace n’est pas confirmé.</p>}
+        <GoogleLoginEditor key={slug} slug={slug} name={workspace.name} csrf={auth.session.csrf}
+          initialSetting={setting} brokerConfigured={!!runtime.googleBroker} />
       </section>
       </AccessRefreshProvider>
     </WorkspaceSheet>

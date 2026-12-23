@@ -52,6 +52,51 @@ async function assertRowsReadAtOnce(page, { stacked = false } = {}) {
   assert.equal(new Set(actions.map(action => action.style)).size, 1, `actions de même taille : ${actions.map(action => action.style).join(' ; ')}`);
 }
 
+// The explanation of a status is behind the ⓘ that follows it (#363): none shows at rest, each ⓘ names its
+// espace, and sits on the first line of its status, right after it. « Dernière modification de l’apparence non
+// confirmée. » is a status, not an explanation: it stays in the open, under the status.
+const explanations = {
+  Alpes: 'Transmettez le lien en privé au premier administrateur.',
+  Jura: 'Vérifiez son état dans l’outil d’exploitation avant de reprendre.',
+  'Léman Services': 'Le lien n’est plus conservé dans la console.',
+};
+const explanationButton = (page, name) => page.getByRole('button', { name: `Explication de l’état de ${name}`, exact: true });
+const explanationOf = (page, name) => page.getByRole('note').filter({ hasText: explanations[name] });
+
+async function assertStatusesExplainedOnDemand(page) {
+  const table = await page.locator('.inventory-table').innerText();
+  for (const [name, explanation] of Object.entries(explanations)) {
+    assert.ok(!table.includes(explanation), `explication de l’état de « ${name} » absente au repos`);
+    assert.equal(await explanationOf(page, name).count(), 0, `explication de l’état de « ${name} » fermée au repos`);
+    assert.equal(await explanationButton(page, name).count(), 1, `un bouton ⓘ nomme « ${name} »`);
+  }
+  assert.match(table, /Invitation prête\s+Dernière modification de l’apparence non confirmée\./, 'l’apparence non confirmée reste en clair sous l’état');
+  const rows = await page.locator('.inventory-table tbody tr').evaluateAll(rows => rows.map(row => {
+    const walker = document.createTreeWalker(row.cells[2], NodeFilter.SHOW_TEXT, { acceptNode: node => node.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    const range = document.createRange();
+    range.selectNodeContents(walker.nextNode());
+    const [line] = range.getClientRects();
+    const info = row.querySelector('button[aria-label^="Explication de l’état de "]').getBoundingClientRect();
+    return {
+      name: row.cells[0].innerText.split('\n')[0],
+      offset: info.top + info.height / 2 - (line.top + line.height / 2),
+      after: info.left - line.right,
+    };
+  }));
+  for (const { name, offset, after } of rows) {
+    assert.ok(Math.abs(offset) <= 1.5, `ⓘ de « ${name} » sur la première ligne de son état (${offset.toFixed(1)} px)`);
+    assert.ok(after >= 0 && after <= 12, `ⓘ de « ${name} » juste après son état (${after.toFixed(1)} px)`);
+  }
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'la page ne défile pas horizontalement');
+}
+
+// Which controls of each row are underlined, by what a person reads of them.
+const underlinedByRow = (page) => page.locator('.inventory-table tbody tr').evaluateAll(rows => Object.fromEntries(rows.map(row => [
+  row.cells[0].innerText.split('\n')[0],
+  [...row.querySelectorAll('a, button')].filter(control => getComputedStyle(control).textDecorationLine.includes('underline'))
+    .map(control => control.innerText.trim()),
+])));
+
 // In the page: React hands the work it puts off to a MessageChannel. `holdDeferredWork()` keeps that work
 // waiting, `releaseDeferredWork()` gives it back, in order.
 function deferredWorkHeldOnDemand() {
@@ -122,6 +167,8 @@ try {
     const insert = db.prepare('INSERT INTO workspace (slug, name, origin, status, handoff_until) VALUES (?, ?, ?, ?, ?)');
     insert.run('fixture-a-leman', 'Léman Services', 'https://lac.localhost', 'complete', null);
     insert.run('fixture-alpes', 'Alpes', 'https://alpes.localhost', 'ready', Date.now() + 3600_000);
+    // The last change of the apparence of Alpes is not confirmed: its row says so under its status.
+    db.prepare('INSERT INTO branding_intent (slug, requested) VALUES (?, ?)').run('fixture-alpes', JSON.stringify({ name: 'Alpes', color: '#263e6c' }));
   } finally {
     db.close();
   }
@@ -140,7 +187,7 @@ try {
   await page.waitForURL(`${origin}/`);
   await page.waitForLoadState('networkidle');
   const search = page.getByRole('searchbox', { name: 'Rechercher un espace' });
-  const filter = page.getByRole('button', { name: /État/i });
+  const filter = page.getByRole('button', { name: /État/ });
   async function selectFilter(label) {
     await filter.click();
     await page.getByRole('option', { name: label, exact: true }).click();
@@ -171,6 +218,47 @@ try {
   assert.doesNotMatch(await page.locator('.inventory-table').innerText(), /fixture-/);
   await assertRowsReadAtOnce(page);
   console.log('OK : plus d’identifiant sous le nom ; premières lignes des cellules alignées en haut, actions au même bord et à la même taille.');
+  await assertStatusesExplainedOnDemand(page);
+  // With a mouse, the explanation opens under the pointer and leaves with it.
+  await explanationButton(page, 'Jura').hover();
+  await explanationOf(page, 'Jura').waitFor();
+  await page.mouse.move(0, 0);
+  await explanationOf(page, 'Jura').waitFor({ state: 'detached' });
+  // With the keyboard, the arrows go through a row: its name, its address, then one more stop, the ⓘ, whose
+  // explanation opens at the focus; Escape closes it and leaves the focus on the ⓘ; then the action.
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.innerText.trim());
+  const alpes = companies.filter({ hasText: 'Alpes' });
+  async function arrowTo(expected) {
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await focused(), expected);
+  }
+  await page.getByRole('link', { name: 'Créer un espace', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await alpes.and(page.locator(':focus')).waitFor();
+  await arrowTo('Alpes');
+  assert.deepEqual((await underlinedByRow(page)).Alpes, ['Alpes', 'Afficher le lien'], 'nom souligné au focus du clavier');
+  await arrowTo('https://alpes.localhost');
+  assert.deepEqual((await underlinedByRow(page)).Alpes, ['https://alpes.localhost', 'Afficher le lien'], 'adresse soulignée au focus du clavier');
+  await arrowTo('Explication de l’état de Alpes');
+  await explanationOf(page, 'Alpes').waitFor();
+  await page.keyboard.press('Escape');
+  await explanationOf(page, 'Alpes').waitFor({ state: 'detached' });
+  assert.equal(await focused(), 'Explication de l’état de Alpes');
+  await arrowTo('Afficher le lien');
+  await arrowTo('Plus d’actions pour Alpes');
+  await page.locator(':focus').blur();
+  console.log('OK : explication d’un état derrière son ⓘ, sur la première ligne de l’état ; elle s’ouvre à la souris et au clavier, et Échap la ferme.');
+  // Only the action to take is underlined at rest (#363); the name and the address are under the mouse, as at
+  // the focus of the keyboard above.
+  await page.mouse.move(0, 0);
+  assert.deepEqual(await underlinedByRow(page), { Alpes: ['Afficher le lien'], Jura: ['Renseigner le déploiement vérifié'], 'Léman Services': [] });
+  await alpes.getByRole('link', { name: 'Alpes', exact: true }).hover();
+  assert.deepEqual((await underlinedByRow(page)).Alpes, ['Alpes', 'Afficher le lien']);
+  await alpes.getByRole('link', { name: 'https://alpes.localhost' }).hover();
+  assert.deepEqual((await underlinedByRow(page)).Alpes, ['https://alpes.localhost', 'Afficher le lien']);
+  await page.mouse.move(0, 0);
+  console.log('OK : seule l’action à faire est soulignée au repos ; le nom et l’adresse le sont au survol et au focus du clavier.');
   for (const query of ['lEMAN SERVICES', 'fixture-a-leman', 'lac.localhost']) {
     await searchFor(query);
     await expectRows('Léman');
@@ -194,6 +282,7 @@ try {
   assert.match(await filter.innerText(), /Tous les états/);
   await page.setViewportSize({ width: 390, height: 844 });
   await assertRowsReadAtOnce(page, { stacked: true });
+  await assertStatusesExplainedOnDemand(page);
   await searchFor('jura');
   await expectRows('Jura');
   console.log('OK : tableau priorisé, origine, trois repères, quatre filtres combinés, résultat vide, remise à zéro, actions au même bord et recherche sur écran étroit.');
@@ -208,7 +297,7 @@ try {
     await early.goto(origin);
     await early.waitForLoadState('networkidle');
     const earlySearch = early.getByRole('searchbox', { name: 'Rechercher un espace' });
-    const earlyFilter = early.getByRole('button', { name: /État/i });
+    const earlyFilter = early.getByRole('button', { name: /État/ });
     async function expectCriteria(address, state, query, ...names) {
       await early.waitForURL(`${origin}/${address}`);
       await earlyFilter.filter({ hasText: state }).waitFor();
@@ -264,6 +353,11 @@ try {
     // The button that clears a search, in its field of 36 px: 32 px as any icon-only button, in its zone (#355).
     await touchPage.getByRole('searchbox', { name: 'Rechercher un espace' }).fill('jura');
     await assertTouchZones([[touchPage.getByRole('button', { name: 'Effacer la recherche', exact: true }), 32]]);
+    // The ⓘ of a status, 32 px in its zone: a touch opens its explanation (#363).
+    const info = explanationButton(touchPage, 'Jura');
+    await assertTouchZones([[info, 32]]);
+    await info.tap();
+    await explanationOf(touchPage, 'Jura').waitFor();
   });
   await assertNoTouchZone(page.getByRole('button', { name: /^Plus d’actions pour / }).first());
   console.log('OK : zone de toucher de 44 px autour des boutons de la page Espaces sur écran tactile, « … » et « Effacer la recherche » (32 px, #355) compris ; aucune avec une souris.');
@@ -296,13 +390,45 @@ try {
   await page.goBack();
   await recovery.waitFor();
   assert.equal(await secretField.inputValue(), '');
+  // The provisioning of Jura is not confirmed (#365): under its tabs, its fiche says so once, in an encadré, and
+  // shows nothing else, neither a heading, nor a sentence that repeats the encadré, nor a button. The name of
+  // the tab is still announced, by a heading no one sees. « Apparence » adds what was asked at the creation.
+  const remoteSettings = 'Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.';
+  const afterTabs = settings.locator('xpath=following-sibling::*');
+  const underTabs = () => settings.evaluate(nav => {
+    const lines = [];
+    for (let next = nav.nextElementSibling; next; next = next.nextElementSibling) lines.push(...next.innerText.split('\n').map(line => line.trim()).filter(Boolean));
+    return lines;
+  });
   for (const name of ['Accès', 'Capacités', 'Routes IA', 'Crédits IA', 'Apparence']) {
     await settings.getByRole('link', { name, exact: true }).click();
     await page.getByRole('heading', { name, exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Jura', exact: true }).waitFor();
     // The banner of the fiche: « Déploiement non confirmé. <instruction> ».
     await page.getByText('Déploiement non confirmé.', { exact: true }).waitFor();
+    assert.deepEqual(await afterTabs.getByRole('heading').allInnerTexts(), [name], `seul titre sous les onglets : le nom de l’onglet « ${name} », annoncé`);
+    if (name === 'Apparence') break;
+    assert.deepEqual(await underTabs(), [remoteSettings, name], `l’encadré seul sous les onglets de « ${name} »`);
+    assert.equal(await afterTabs.getByRole('button').count(), 0, `aucun bouton sous les onglets de « ${name} »`);
   }
+  // « Apparence »: the encadré, then the name and the colour asked at the creation; what they are is behind ⓘ,
+  // the stop of the keyboard that follows the tabs.
+  assert.deepEqual(await underTabs(), [remoteSettings, 'Apparence', 'Apparence initiale non confirmée par l’instance', 'Nom affiché', 'Jura', 'Couleur des actions', '#263e6c']);
+  const aboutInitial = page.getByRole('button', { name: 'Informations sur l’apparence initiale', exact: true });
+  const initialExplained = page.getByText('Ces valeurs sont celles demandées lors de la création, pas les réglages effectifs de l’espace.', { exact: true });
+  assert.equal(await afterTabs.getByRole('button').count(), 1);
+  assert.equal(await initialExplained.count(), 0, 'explication de l’apparence initiale fermée au repos');
+  await settings.getByRole('link', { name: 'Crédits IA', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await aboutInitial.evaluate(button => button === document.activeElement), true, 'le ⓘ suit les onglets au clavier');
+  await initialExplained.waitFor();
+  await page.keyboard.press('Escape');
+  await initialExplained.waitFor({ state: 'detached' });
+  await aboutInitial.click();
+  await initialExplained.waitFor();
+  await page.keyboard.press('Escape');
+  await initialExplained.waitFor({ state: 'detached' });
+  console.log('OK : espace pas encore confirmé, l’encadré seul sous les onglets ; « Apparence » y ajoute les valeurs demandées, leur explication derrière ⓘ (#365).');
   // Assistance is hidden until it exists (#56, #205).
   assert.equal(await settings.getByRole('link', { name: 'Assistance' }).count(), 0);
   assert.equal(new URL(page.url()).origin, origin);

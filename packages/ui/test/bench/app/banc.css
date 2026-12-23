@@ -8,3 +8,15 @@
 .banc-historique { flex: 1; min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .banc-historique button { display: block; width: 100%; min-height: 44px; text-align: start; }
 .banc-pied { margin-top: auto; padding-top: 4px; border-top: 1px solid var(--gris-contour); }
+/* The panel of /onglets-barre and its bar of tabs, as the Administration lays them out (apps/web,
+   administration.css): the bar runs from edge to edge, 47px high, its tabs starting at its own padding. */
+.banc-panneau { display: grid; grid-template-rows: 3.5rem auto minmax(0, 1fr); block-size: 16rem; }
+.banc-panneau .gaia-tab-navigation {
+  --gaia-tab-rule-bleed: 1.25rem;
+  margin-inline-start: 0;
+  padding-inline: var(--gaia-tab-rule-bleed);
+  column-gap: 0.375rem;
+  min-block-size: 2.9375rem;
+  align-items: end;
+}
+@media (width < 600px) { .banc-panneau .gaia-tab-navigation { --gaia-tab-rule-bleed: 0.5rem; } }

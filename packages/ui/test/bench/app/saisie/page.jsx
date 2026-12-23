@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ActionButton, GaiaModal, GaiaSelect, GaiaTextArea } from "../../../../src";
+import { ActionButton, GaiaInfoButton, GaiaModal, GaiaSelect, GaiaTextArea } from "../../../../src";
 
 const roles = [{ id: "membre" }, { id: "administrateur" }];
 
 // A dialog one types in: it says when its text is not saved. Behind it, a menu that Escape closes, as the sidebars
-// of the applications do on a phone: an Escape the dialog refuses must not reach it.
+// of the applications do on a phone: an Escape the dialog refuses must not reach it, nor the one that closes the
+// explanation behind its ⓘ.
 export default function UnsavedText() {
   const [open, setOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(true);
@@ -26,6 +27,7 @@ export default function UnsavedText() {
       ]}>
         <GaiaTextArea name="message" label="Votre message" value={message} onChange={setMessage} autoFocus />
         <GaiaSelect label="Rôle" items={roles} selectedKey={role} onSelectionChange={setRole} renderItem={(item) => item.id} />
+        <GaiaInfoButton label="À propos du rôle">Un administrateur gère les membres.</GaiaInfoButton>
       </GaiaModal>
     </main>
   );

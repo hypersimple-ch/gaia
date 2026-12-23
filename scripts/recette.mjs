@@ -1041,10 +1041,10 @@ async function replay(page) {
   }
 
   await providerSignIn();
-  const filter = page.getByRole('button', {name:/État/i});
+  const filter = page.getByRole('button', {name:/État/});
   async function selectInventoryFilter(value) {
     const labels = { 'tous': 'Tous les états', 'a-traiter': 'À traiter', 'deploiement-bloque': 'Déploiement bloqué' };
-    await page.getByRole('button', {name:/État/i}).click();
+    await page.getByRole('button', {name:/État/}).click();
     await page.getByRole('option', {name:labels[value], exact:true}).click();
   }
   const readTime = page.locator('.inventory-follow-up time');

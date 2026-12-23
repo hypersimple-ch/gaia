@@ -64,6 +64,8 @@
 }
 
 .sheet-initial { display: grid; gap: 0.5rem; max-inline-size: 38rem; }
+/* The ⓘ sits on the line of the title it follows: the line of the text of the page, 15 px × 1.55. */
+.sheet-initial .gaia-heading-info { --gaia-heading-line: calc(0.9375rem * 1.55); }
 .sheet-initial dt { font-weight: 600; }
 .sheet-initial dd { margin: 0 0 0.75rem; overflow-wrap: anywhere; }
 

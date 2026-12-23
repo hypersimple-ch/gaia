@@ -74,7 +74,8 @@ test('the espaces of the console filter their list and open the invitation of a 
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   const shown = (ecran) => plan.filter((render) => render.ecran === ecran).map(({ etat, variante }) => `${etat}, ${variante}`);
   for (const state of ['repos, à traiter', 'menu ouvert, filtre des états', 'vide, aucun résultat', 'dialogue ouvert, transmettre l’invitation', 'vide, undefined',
-    'menu ouvert, actions d’une ligne', 'menu ouvert, tiroir Menu', 'menu ouvert, compte', 'repos, barre repliée', 'menu ouvert, compte depuis la bande']) {
+    'menu ouvert, actions d’une ligne', 'menu ouvert, tiroir Menu', 'menu ouvert, compte', 'repos, barre repliée', 'menu ouvert, compte depuis la bande',
+    'menu ouvert, explication d’un état']) {
     assert.ok(shown('console espaces').includes(state), state);
   }
   for (const state of ['dialogue ouvert, transmettre l’invitation', 'dialogue ouvert, renouveler le lien', 'dialogue ouvert, corriger l’adresse e-mail',
@@ -86,6 +87,26 @@ test('the espaces of the console filter their list and open the invitation of a 
   }
   // The empty list is that of a console without espace; the others list the prepared inventory.
   assert.deepEqual(plan.filter(({ ecran, inventaire }) => ecran === 'console espaces' && inventaire === 'vide').map(({ etat }) => etat), ['vide']);
+});
+
+test('the connexion of the console is shown where a session that ended leads, at the step of the address and at that of the password; the other screens of the console say so (#366)', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  assert.deepEqual(plan.filter(({ ecran, etat }) => ecran === 'console connexion' && etat === 'accès retiré').map(({ variante, path, largeurs }) => [variante, path, largeurs]), [
+    ['session expirée', '/connexion?session=expiree', [390, 1366]],
+    ['session expirée, mot de passe', '/connexion?session=expiree', [390, 1366]],
+  ]);
+  // A screen that needs a session says where its end is shown.
+  assert.match(consoleScreens.find(({ nom }) => nom === 'console crédits').exclus['accès retiré'], /« accès retiré, session expirée »/);
+});
+
+test('the fiche of an espace whose provisioning is not confirmed is shown in its five tabs, the explanation of its initial apparence open in « Apparence » (#365)', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  const shown = (ecran) => plan.filter((render) => render.ecran === ecran).map(({ etat, variante }) => `${etat}, ${variante}`);
+  for (const ecran of ['console accès', 'console capacités', 'console catalogue', 'console crédits']) {
+    assert.ok(shown(ecran).includes('repos, provisionnement non confirmé'), ecran);
+  }
+  // « Apparence » of such an espace is the fiche of the recovery.
+  for (const state of ['repos, undefined', 'menu ouvert, informations']) assert.ok(shown('console reprise').includes(state), state);
 });
 
 test('the tabs Accès and Routes IA read their page again from one ⟳: no state of a second one, and « Réessayer » where a change was not confirmed', () => {
@@ -106,7 +127,7 @@ test('the page Apparence of the console shows what Gaia does with each logo: rea
   }
 });
 
-test('every state is shown at 390 and 1366 px, but for the drawer of the bar (« Navigation » in the application, « Menu » in the console), which exists on a phone only, and the sidebar folded into its rail, which exists on a laptop only', () => {
+test('every state is shown at 390 and 1366 px, but for the drawer of the bar (« Navigation » in the application, « Menu » in the console) and the row of tabs of a fiche at its start and at its end, which exist on a phone only, and the sidebar folded into its rail, which exists on a laptop only', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ largeurs }) => largeurs.join() !== '390,1366').map(({ ecran, etat, variante, largeurs }) => [ecran, etat, variante, largeurs]), [
     ['administration utilisateurs', 'repos', 'barre repliée', [1366]],
@@ -122,6 +143,8 @@ test('every state is shown at 390 and 1366 px, but for the drawer of the bar («
     ['console espaces', 'attente', 'déconnexion', [1366]],
     ['console espaces', 'repos', 'barre repliée', [1366]],
     ['console espaces', 'menu ouvert', 'compte depuis la bande', [1366]],
+    ['console accès', 'repos', 'onglets au début', [390]],
+    ['console crédits', 'repos', 'onglets au bout', [390]],
   ]);
   assert.match(coverageOf(screens).join('\n'), /repos, barre repliée \(1366 px seulement\)/);
   assert.match(coverageOf(consoleScreens).join('\n'), /menu ouvert, tiroir Menu \(390 px seulement\)/);

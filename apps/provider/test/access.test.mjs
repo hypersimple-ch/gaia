@@ -58,6 +58,46 @@ test('HTTP worktree consoles require the exact local profile hostname, port, and
   assert.equal(openProviderAccess().secure, true);
 });
 
+test('a session lasts 8 hours and its cookie 30 days: past 8 hours the console refuses the session, and tells a browser that still sends its cookie from one that has none (#366)', (t) => {
+  const profile = { GAIA_PROVIDER_ORIGIN: providerOrigin, GAIA_PROVIDER_EMAIL: credentials.email, GAIA_PROVIDER_PASSWORD: credentials.password };
+  const previous = Object.fromEntries(Object.keys(profile).map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  Object.assign(process.env, profile);
+  t.mock.timers.enable({ apis: ['Date'] });
+  const access = openProviderAccess();
+  const signedIn = () => {
+    const login = access.signIn(new URLSearchParams(credentials));
+    assert.equal(login.status, 204);
+    return login.cookie;
+  };
+
+  const set = signedIn();
+  assert.match(set, /; Max-Age=2592000;/, 'the cookie lasts 30 days');
+  const cookie = set.split(';')[0];
+  assert.equal(access.sessionFor(cookie)?.email, credentials.email);
+  assert.equal(access.sessionEnded(cookie), false);
+  t.mock.timers.tick(8 * 60 * 60 * 1000 - 1);
+  assert.ok(access.sessionFor(cookie), 'the session still holds just before 8 hours');
+  t.mock.timers.tick(1);
+  assert.equal(access.sessionFor(cookie), undefined, 'refused past 8 hours, though the browser still sends the cookie');
+  assert.equal(access.sessionEnded(cookie), true);
+
+  // A browser without the cookie of a session, on a first visit or after a déconnexion, which erases it: no
+  // session ended. A cookie of another name is not the console's.
+  const live = signedIn().split(';')[0];
+  const erased = access.signOut(access.sessionFor(live).id);
+  assert.match(erased, /^__Host-gaia_provider=; .*Max-Age=0;/);
+  assert.equal(access.sessionFor(live), undefined, 'the déconnexion ends the session');
+  for (const none of [null, undefined, '', erased.split(';')[0], `autre=${cookie.split('=')[1]}`]) {
+    assert.equal(access.sessionEnded(none), false, String(none));
+  }
+});
+
 async function expectStatus(response, status, message) {
   await response.body?.cancel();
   assert.equal(response.status, status, message);
@@ -161,7 +201,9 @@ process.exitCode = 1;
   async function signIn() {
     const login = await post('/api/login', { ...credentials, email: '  OPS/SUPPORT@EXAMPLE.CH  ' });
     assert.equal(login.status, 204);
-    const { cookie } = expectHostCookie(login);
+    const { cookie, attributes } = expectHostCookie(login);
+    // The cookie outlives its session of 8 hours: 30 days, so that the console can say the session expired.
+    assert.ok(attributes.includes('max-age=2592000'), `The session cookie should last 30 days: ${attributes}`);
     const dashboard = await request('/', { headers: { Cookie: cookie } });
     assert.equal(dashboard.status, 200);
     assert.match(dashboard.headers.get('cache-control') ?? '', /(?:^|,)\s*no-store\s*(?:,|$)/i);
@@ -171,11 +213,21 @@ process.exitCode = 1;
     return { cookie, csrf };
   }
 
-  async function expectSignInRedirect(path, headers) {
+  async function expectSignInRedirect(path, headers, location = '/connexion') {
     const response = await request(path, { headers });
     await expectStatus(response, 307);
-    assert.equal(response.headers.get('location'), '/connexion');
+    assert.equal(response.headers.get('location'), location, path);
   }
+  // A page asked with the cookie of a session the console no longer knows leads to the connexion screen that
+  // says the session expired (#366); without a cookie, to the plain one.
+  const sessionExpired = '/connexion?session=expiree';
+  const expiredNotice = /Votre session a expiré\. Reconnectez-vous pour continuer\./;
+  const endedCookie = { Cookie: `__Host-gaia_provider=${'ab'.repeat(32)}` };
+  await expectSignInRedirect('/', endedCookie, sessionExpired);
+  await expectSignInRedirect(`/workspaces/${workspace.slug}/access`, endedCookie, sessionExpired);
+  await expectSignInRedirect('/service-ia', endedCookie, sessionExpired);
+  assert.match(await (await request(sessionExpired, { headers: endedCookie })).text(), expiredNotice);
+  assert.doesNotMatch(await (await request('/connexion')).text(), expiredNotice);
 
   await expectSignInRedirect(`/workspaces/${workspace.slug}/branding`);
   await expectSignInRedirect(`/workspaces/${workspace.slug}/access`);
@@ -288,6 +340,9 @@ process.exitCode = 1;
   const { cookie: expiredCookie, attributes } = expectHostCookie(signedOut);
   assert.equal(expiredCookie, '__Host-gaia_provider=');
   assert.ok(attributes.includes('max-age=0'), 'Sign-out should expire the provider session cookie');
-  await expectSignInRedirect('/', headers);
+  // The browser has no cookie left: the console opens on the plain connexion screen. One that would still send
+  // the cookie of the session ended is told so.
+  await expectSignInRedirect('/');
+  await expectSignInRedirect('/', headers, sessionExpired);
   await expectStatus(await post(createPath, { ...workspace, csrf }, headers), 401, 'The old session is revoked');
 });

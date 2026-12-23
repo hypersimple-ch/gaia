@@ -42,6 +42,14 @@ const hydrated = (page, selector) => page.waitForFunction((selector) => {
   return elements.length > 0 && [...elements].every((element) => Object.keys(element).some((key) => key.startsWith('__reactProps$')));
 }, selector);
 
+// The row of tabs of a fiche on a phone (#364), once it has brought its chosen tab into view and says which of
+// its edges fades: at its start, tabs remain after; at its end, before.
+const tabsAt = (page, edge) => page.waitForFunction((remain) => {
+  const row = document.querySelector('nav[aria-label="Réglages de l’espace"]');
+  const [shown, chosen] = [row?.getBoundingClientRect(), row?.querySelector('[aria-current="page"]')?.getBoundingClientRect()];
+  return row?.dataset.gaiaTabsRemain === remain && chosen.left >= shown.left && chosen.right <= shown.right;
+}, { début: 'after', bout: 'before' }[edge]);
+
 // How a state that ends on a success toast is reached, after `reach`, and kept while the page is inspected:
 // React Aria pauses the toast's timer under the pointer, which therefore holds the state (`survol`).
 const withKeptToast = (title, reach) => ({
@@ -63,6 +71,10 @@ async function addressStep(page) {
   await page.getByRole('button', { name: 'Continuer' }).waitFor();
   await hydrated(page, '.gaia-email-form');
 }
+
+// The address of the connexion screen that says the session expired, and what it says (#366).
+const sessionExpiredPath = '/connexion?session=expiree';
+const sessionExpired = 'Votre session a expiré. Reconnectez-vous pour continuer.';
 
 // The connexion screen at its second step.
 async function passwordStep(page) {
@@ -226,10 +238,12 @@ async function disabled(page) {
   return shown;
 }
 
-// The fiche of an espace whose deployment failed: its recovery block, with its form, and its initial apparence.
+// The fiche of an espace whose deployment failed: its recovery block, with its form, and, under the tabs, the
+// encadré of an espace not confirmed, then its initial apparence.
 async function recoveryShown(page) {
   await page.getByRole('region', { name: 'Reprise du déploiement' }).waitFor();
   await page.getByRole('heading', { name: 'Renseigner le déploiement vérifié', exact: true }).waitFor();
+  await page.getByText(reglagesDistants, { exact: true }).waitFor();
   await page.getByText('Apparence initiale non confirmée par l’instance').waitFor();
   await hydrated(page, '.sheet-recovery form');
 }
@@ -300,16 +314,17 @@ async function adjusted(page) {
   await page.getByRole('button', { name: 'Appliquer l’ajustement' }).click();
 }
 
-// The fiche of an espace whose provisioning is not confirmed: its section, the label of its status in the
-// banner above the tabs (« Invitation non confirmée. <instruction> »), and why its settings are unavailable.
-async function unconfirmed(page, section, reason) {
-  await page.getByRole('heading', { name: section, exact: true }).waitFor();
-  await page.getByText('Invitation non confirmée.', { exact: true }).waitFor();
-  await page.getByText(reason).waitFor();
-}
-
 // What the fiche says of the remote settings of an espace whose provisioning is not confirmed.
 const reglagesDistants = 'Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.';
+
+// The fiche of an espace whose provisioning is not confirmed (#365): the label of its status in the banner above
+// the tabs (« Invitation non confirmée. <instruction> ») and, under the tabs, the encadré that says its settings
+// are unavailable, alone. Its section is still announced, by a heading no one sees.
+async function unconfirmed(page, section) {
+  await page.getByRole('heading', { name: section, exact: true }).waitFor();
+  await page.getByText('Invitation non confirmée.', { exact: true }).waitFor();
+  await page.getByText(reglagesDistants, { exact: true }).waitFor();
+}
 
 // The page « Avis »: its table, a message with its line breaks, the count and « Actualiser les avis », once
 // the page answers to a press.
@@ -325,7 +340,7 @@ const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
 const noMenu = 'aucun menu ne s’y ouvre.';
 const noList = 'aucune liste ne s’y affiche.';
 const serverRendered = 'l’écran arrive complet du serveur : le navigateur n’attend aucune réponse pour l’afficher.';
-const sessionLapsed = 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « repos ».';
+const sessionLapsed = 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « accès retiré, session expirée ».';
 
 // The common registry of AI services (« Service IA »), one card per service and one table per connection,
 // always open. A console asks no discovery of its own: its endpoints are fictitious, and the states below
@@ -480,12 +495,30 @@ export const consoleScreens = [
           await page.getByRole('button', { name: 'Connexion…' }).waitFor();
         },
       },
+      {
+        // Where the console sends a fournisseur whose session ended (#366), from a page asked or from an action
+        // refused: the connexion screen says so, in the encadré of the application.
+        etat: 'accès retiré', variante: 'session expirée',
+        path: sessionExpiredPath,
+        async reached(page) {
+          await addressStep(page);
+          await page.getByText(sessionExpired, { exact: true }).waitFor();
+        },
+      },
+      {
+        // The encadré stays at the step of the password.
+        etat: 'accès retiré', variante: 'session expirée, mot de passe',
+        path: sessionExpiredPath,
+        async reached(page) {
+          await passwordStep(page);
+          await page.getByText(sessionExpired, { exact: true }).waitFor();
+        },
+      },
     ],
     exclus: {
       chargement: serverRendered,
       vide: noList,
       réussite: 'la connexion ouvre la liste des espaces, vérifiée dans son état « repos ».',
-      'accès retiré': 'personne n’y est encore connecté : il n’y a pas d’accès à retirer.',
       'dialogue ouvert': noDialog,
       'menu ouvert': noMenu,
     },
@@ -597,6 +630,17 @@ export const consoleScreens = [
           await listed(page);
           await row(page, espaceOuvert).getByRole('button', { name: `Plus d’actions pour ${espaceOuvert.nom}` }).click();
           await page.getByRole('menu').getByRole('menuitem', { name: 'Apparence', exact: true }).waitFor();
+        },
+      },
+      {
+        // The explanation of a status, behind the ⓘ that follows it (#363), pinned open by a click: that of a
+        // failed deployment, which says how to get the espace going again.
+        etat: 'menu ouvert', variante: 'explication d’un état',
+        async reached(page) {
+          await listed(page);
+          await hydrated(page, '.gaia-info-button');
+          await row(page, enEchec).getByRole('button', { name: `Explication de l’état de ${enEchec.nom}`, exact: true }).click();
+          await page.locator('.gaia-info-popover').getByRole('note').waitFor();
         },
       },
       {
@@ -896,6 +940,15 @@ export const consoleScreens = [
     etats: [
       { etat: 'repos', reached: googleShown },
       {
+        // On a phone the five tabs of a fiche stay on one row (#364): « Accès » is at its start, and the edge
+        // towards the tabs that remain fades.
+        etat: 'repos', variante: 'onglets au début', largeurs: [390],
+        async reached(page) {
+          await googleShown(page);
+          await tabsAt(page, 'début');
+        },
+      },
+      {
         etat: 'repos', variante: 'désactivée',
         espaceFictif: { 'GET /api/auth/google/setting': answered(200, fournisseur.connexionGoogleDesactivee) },
         async reached(page) {
@@ -906,7 +959,7 @@ export const consoleScreens = [
       {
         etat: 'repos', variante: 'provisionnement non confirmé',
         path: pageOf('access', enAttente),
-        reached: (page) => unconfirmed(page, 'Accès', 'Réglages de connexion indisponibles\u00a0: le provisionnement de l’espace n’est pas confirmé.'),
+        reached: (page) => unconfirmed(page, 'Accès'),
       },
       {
         // The link handed off and still valid: « Invitation transmise » beside the identifier, without a banner.
@@ -1062,14 +1115,10 @@ export const consoleScreens = [
         reached: (page) => feedbackShown(page, { enabled: false }),
       },
       {
-        // No interrupteur and no ⓘ: a grey line says why, under the heading of the block.
+        // Neither a block, nor an interrupteur, nor a ⓘ: the encadré alone, under the tabs.
         etat: 'repos', variante: 'provisionnement non confirmé',
         path: pageOf('capabilities', enAttente),
-        async reached(page) {
-          await unconfirmed(page, 'Capacités', reglagesDistants);
-          await page.getByText('Recueil des avis indisponible\u00a0: le provisionnement de l’espace n’est pas confirmé.', { exact: true }).waitFor();
-          await page.getByText('Outils métier Google indisponibles\u00a0: le provisionnement de l’espace n’est pas confirmé.', { exact: true }).waitFor();
-        },
+        reached: (page) => unconfirmed(page, 'Capacités'),
       },
       {
         // « Réessayer » reads the espace again: its answer held, the button waits.
@@ -1206,13 +1255,27 @@ export const consoleScreens = [
           await page.getByRole('button', { name: 'Reprise en cours…' }).waitFor();
         },
       },
+      {
+        // The ⓘ of the initial apparence, pinned open by a click (#365): what the values under it are.
+        etat: 'menu ouvert', variante: 'informations',
+        async reached(page) {
+          await recoveryShown(page);
+          await hydrated(page, '.sheet-initial .gaia-info-button');
+          // The ⓘ is under the recovery block, past the bottom of the screen. An explanation closes when its
+          // page scrolls: the page is brought to the ⓘ first, and has told so, before the press.
+          const info = page.getByRole('button', { name: 'Informations sur l’apparence initiale' });
+          await info.scrollIntoViewIfNeeded();
+          await page.evaluate(() => new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled))));
+          await info.click();
+          await page.locator('.gaia-info-popover').getByRole('note').waitFor();
+        },
+      },
     ],
     exclus: {
       vide: noList,
       réussite: 'la reprise acceptée change l’espace et rouvre sa fiche dans son nouvel état : la vérification ne modifie aucun espace.',
       'accès retiré': sessionLapsed,
       'dialogue ouvert': 'la reprise se saisit dans la fiche, sans boîte de dialogue.',
-      'menu ouvert': noMenu,
     },
   },
   {
@@ -1235,7 +1298,7 @@ export const consoleScreens = [
       {
         etat: 'repos', variante: 'provisionnement non confirmé',
         path: pageOf('catalogue', enAttente),
-        reached: (page) => unconfirmed(page, 'Routes IA', 'Confirmez le provisionnement de l’espace avant de configurer ses routes IA.'),
+        reached: (page) => unconfirmed(page, 'Routes IA'),
       },
       {
         etat: 'chargement', variante: 'actualisation',
@@ -1373,6 +1436,19 @@ export const consoleScreens = [
     session: 'fournisseur',
     etats: [
       { etat: 'repos', reached: creditsShown },
+      {
+        // « Crédits IA » is the last tab: on a phone the row opens at its end (#364), its start fading.
+        etat: 'repos', variante: 'onglets au bout', largeurs: [390],
+        async reached(page) {
+          await creditsShown(page);
+          await tabsAt(page, 'bout');
+        },
+      },
+      {
+        etat: 'repos', variante: 'provisionnement non confirmé',
+        path: pageOf('credits', enAttente),
+        reached: (page) => unconfirmed(page, 'Crédits IA'),
+      },
       {
         etat: 'chargement', variante: 'actualisation',
         reponses: { [`GET ${pageOf('credits')}?_rsc`]: held },
