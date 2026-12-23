@@ -26,6 +26,7 @@ colors:
   connexion-haut: "#E6EBF1"
   connexion-milieu: "#F3F5F8"
 # Nuances de marque : dans un espace, ces couleurs gardent leur clarté et prennent la teinte de la couleur primaire.
+# Seul gris-champ, le bord des champs, est assombri au besoin pour garder 3:1 sur le blanc.
 nuances: [nuit-doux, bulle-utilisateur, gris-champ, barre-haut, barre-bas, survol-secondaire, survol-barre]
 typography:
   display:
@@ -121,8 +122,12 @@ spacing:
   dans-un-dialogue: "24px"
   dans-la-carte-de-connexion: "32px"
 # Chaque durée et chaque courbe du code porte un de ces noms (pnpm check:design le vérifie). entree et sortie : le
-# ressort d'Apple sans rebond (réponse 0,35 s à l'entrée, 0,2 s à la sortie), écrit en cubic-bezier. reflexion : le saut
-# du petit arc de l'indicateur de travail ; son élan et son rebond sont dessinés image par image dans l'animation, d'où linear.
+# ressort d’Apple sans rebond (réponse 0,35 s à l’entrée, 0,2 s à la sortie), écrit en cubic-bezier. reflexion : le saut
+# du petit arc de l’indicateur de travail ; son élan et son rebond sont dessinés image par image dans l’animation, d’où linear.
+# changement : une couleur qui change au survol, l’interrupteur, le soulignement des onglets, et tout fondu de sortie en
+# mouvement réduit. section : la hauteur d’un accordéon, et tout fondu d’entrée en mouvement réduit. anneau : la rotation
+# de l’anneau de chargement. curseur : le clignotement du curseur du chat pendant que Gaia écrit. Les autres sont
+# décrits dans le texte, plus bas.
 motion:
   changement:
     duration: 150ms
@@ -164,7 +169,7 @@ motion:
     duration: 1000ms
     delay: 0ms
     timingFunction: steps(1)
-# borderColor et borderWidth : le vérificateur @google/design.md (0.5.0) ne connaît pas ces deux propriétés et les signale. Ces avertissements sont connus : les ignorer. Le robot du design, lui, les compare à l'écran.
+# borderColor et borderWidth : le vérificateur @google/design.md (0.5.0) ne connaît pas ces deux propriétés et les signale. Ces avertissements sont connus : les ignorer. Le robot du design, lui, les compare à l’écran.
 components:
   button-primary:
     backgroundColor: "{colors.nuit}"
@@ -808,7 +813,7 @@ components:
   code-block:
     textColor: "{colors.obsidienne}"
     typography: "{typography.code}"
-  # Zone du logo (console, page Apparence) : toute la zone est un seul bouton, contour pointillé.
+  # Zone du logo (console, page Apparence et Nouvel espace) : toute la zone est un seul bouton, contour pointillé.
   logo-drop:
     textColor: "{colors.gris-texte}"
     rounded: "{rounded.surface}"
@@ -826,18 +831,19 @@ components:
     borderColor: "{colors.rouge-texte}"
     borderWidth: "1px"
   # Pastille du champ « Couleur des actions » (console, page Apparence et Nouvel espace) : la couleur écrite,
-  # à la hauteur d'un champ ; elle ouvre le sélecteur de couleur de l'appareil.
+  # à la hauteur d’un champ ; elle ouvre le sélecteur de couleur de l’appareil.
   color-swatch:
     rounded: "{rounded.controle}"
     size: "44px"
     borderColor: "{colors.gris-champ}"
     borderWidth: "1px"
-  # Fenêtre de l'aperçu de l'apparence : un écran de l'espace, dessiné à sa taille puis réduit.
+  # Fenêtre de l’aperçu de l’apparence : un écran de l’espace, dessiné à sa taille puis réduit.
   branding-preview:
     backgroundColor: "{colors.blanc}"
     rounded: "{rounded.surface}"
     borderColor: "{colors.gris-filet}"
     borderWidth: "1px"
+  # Citation d’une réponse du chat : son texte est en italique.
   quote:
     textColor: "{colors.gris-texte}"
     borderColor: "{colors.gris-champ}"
@@ -983,11 +989,14 @@ Les menus et dialogues ouverts dans un portail reprennent le thème de l’espac
 Les écrans peignent la couleur primaire corrigée de l’espace : trop pâle, la couleur
 enregistrée est assombrie jusqu’à 1,30:1 de contraste avec le blanc, teinte et
 saturation gardées ; grise (moins de 16 % de saturation), elle est amenée à la clarté
-de `#404040`, avec un texte blanc. Dans les fiches, `{colors.nuit}` désigne cette
-couleur. Elle va au bouton principal de la vue, à « Envoyer » et aux marques de
-sélection (onglet choisi, case cochée, interrupteur), sans contour d’une autre teinte.
+de `#404040` si elle est plus claire, avec un texte blanc. Dans les fiches, `{colors.nuit}`
+désigne cette couleur. Elle va au bouton principal de la vue, à « Envoyer » et aux marques
+de sélection (onglet choisi, case cochée, interrupteur), sans contour d’une autre teinte.
 Les nuances de marque (liste `nuances` de l’en-tête) gardent leur clarté et prennent
-la teinte de l’entreprise ; les gris du texte et les filets restent neutres.
+la teinte de l’entreprise ; seul le bord des champs (`gris-champ`) est assombri, juste assez
+pour garder 3:1 sur le blanc sous une teinte vive. Les gris du texte et les filets restent
+neutres. La console garde toujours le bleu nuit de Gaia, quelle que soit la couleur
+primaire des espaces qu’elle montre.
 
 Dans une barre latérale, la ligne en cours (la conversation ouverte, la page ouverte) est
 une pastille blanche en relief : contour `gris-contour` de 1 px et ombre « ligne
@@ -996,63 +1005,70 @@ console. C’est la seule ligne de la barre qui porte une ombre.
 
 **Barre latérale repliée.** Sur ordinateur, dans l’application comme dans la console, un bouton à pictogramme seul (`barre`), en haut à droite de la barre à la hauteur de la marque, replie la barre en une bande de 64 px ; son nom et son infobulle disent « Replier la barre latérale » ou « Afficher la barre latérale ». La bande garde les commandes de la barre, dans son ordre, en boutons de 40 px : en haut ce même bouton, puis « Rechercher » et « Nouvelle conversation », blanc et cerclé comme dans la barre ; en bas « Espace de travail » (hors du chat) et les initiales du compte. Dans la console : « Espaces », « Service IA » et « Avis », puis les initiales. La bande ne montre pas de logo. Chaque commande fait son travail sans rouvrir la barre ; seul le bouton `barre` la rouvre, et le focus le suit quand il change de place. Entrée et Espace activent les liens de la barre et de la bande. Une infobulle à droite de la bande donne le libellé de chaque commande (l’adresse pour les initiales) ; les initiales ouvrent le menu du compte à droite de la bande. La page en cours porte la pastille en relief de la barre. Barre ouverte ou repliée, un second appui sur la commande de la page ou de ce qui est ouvert ramène là où l’on était ; Échap fait de même pour ce qui s’ouvre un moment (la recherche, une nouvelle conversation encore vide, le menu du compte, un dialogue), jamais pour une page entière, et ne replie jamais la barre. Rien ne ramène en arrière si un texte non enregistré se perdrait. De retour dans une conversation, le curseur est dans la zone de saisie ; sur une autre page, le focus va sur son titre ; un menu et un dialogue le rendent à leur commande. La barre est ouverte à la première visite et garde son état d’une visite à l’autre. Elle se replie en `sortie` et s’ouvre en `entree`, la barre et la bande se remplaçant en fondu de 150 ms ; en mouvement réduit, la largeur change d’un coup et seul le fondu reste (200 ms à l’ouverture, 150 ms à la fermeture). Sur téléphone, la barre est un tiroir. En couleurs forcées, chaque bouton de la bande a son contour, et la page en cours un contour de 2 px dans la couleur de sélection.
 
-**Tiroir de navigation.** Sous 48rem dans l’application et 60rem dans la console, un bouton à pictogramme seul (`barre`, 44 px), à gauche de la marque, ouvre la barre en tiroir depuis la gauche : l’écran moins 64 px, au plus 360 px, sur toute la hauteur. Il pousse la page, dont 64 px restent visibles sous le voile des dialogues ; un appui sur ce bout de page, Échap, un glissement vers la gauche ou un choix le referment. Il entre en `entree` et sort en `sortie`, et suit le doigt qui le glisse. En mouvement réduit, il apparaît en fondu de 200 ms par-dessus la page immobile et part en fondu de 150 ms, sans glissement.
+**Tiroir de navigation.** Sous 48rem dans l’application et 60rem dans la console, un bouton à pictogramme seul (`barre`, 44 px), à gauche de la marque, ouvre la barre en tiroir depuis la gauche : l’écran moins 64 px, au plus 360 px, sur toute la hauteur. Il pousse la page, dont au moins 64 px restent visibles sous le voile des dialogues ; un appui sur ce bout de page, Échap, un glissement vers la gauche ou un choix le referment. Il entre en `entree` et sort en `sortie`, et suit le doigt qui le glisse. En mouvement réduit, il apparaît en fondu de 200 ms par-dessus la page immobile et part en fondu de 150 ms, sans glissement.
 
-**Menu du compte.** Au bas de la barre, la ligne du compte montre la pastille des initiales, l’adresse, une ligne de détail et le pictogramme `chevrons`. Un appui ouvre le menu du compte au-dessus d’elle, aussi large qu’elle, à 8 px du filet ; les initiales de la bande ouvrent le même menu à sa droite. En tête, en `gris-texte`, l’adresse et la ligne de détail ; puis des lignes de menu avec leur pictogramme, jamais un bouton (44 px sur téléphone). Dans la console, une seule entrée : « Se déconnecter ». Dans l’application : « Réglages », « Administration » (administrateurs d’entreprise), « Donner votre avis » (si l’espace recueille les avis), un filet, puis « Se déconnecter ». L’entrée de la page affichée ne porte aucune marque. Pendant la déconnexion, le menu reste ouvert et l’entrée dit « Déconnexion… » avec l’anneau.
+**Menu du compte.** Au bas de la barre, la ligne du compte montre la pastille des initiales, l’adresse, une ligne de détail quand le compte en a une (les crédits dans le chat, « Super administrateur » dans la console) et le pictogramme `chevrons`. Un appui ouvre le menu du compte au-dessus d’elle, aussi large qu’elle, à 8 px du filet ; les initiales de la bande ouvrent le même menu à sa droite. En tête, en `gris-texte`, l’adresse et la ligne de détail ; puis des lignes de menu avec leur pictogramme, jamais un bouton (44 px sur téléphone). Dans la console, une seule entrée : « Se déconnecter ». Dans l’application : « Réglages », « Administration » (administrateurs d’entreprise), « Donner votre avis » (si l’espace recueille les avis), un filet, puis « Se déconnecter ». L’entrée de la page affichée ne porte aucune marque. Pendant la déconnexion, le menu reste ouvert et l’entrée dit « Déconnexion… » avec l’anneau.
 
-**Marque de l'espace.** Sur la page de connexion comme en haut de la barre latérale, le
-logo de l'entreprise s'affiche seul, sauf si la case « Afficher aussi le nom de
-l'entreprise » est cochée : le nom entier passe alors sous le logo, à 6 px, et l'en-tête
-de la marque perd sa hauteur fixe. Sinon, le nom de l'entreprise ne s'affiche que si elle
-n'a pas de logo, ou si son logo ne se charge pas : un logo en échec disparaît sans laisser de
-place, et une entreprise sans logo n'affiche que son nom, sans initiales ni logo de Gaia.
+**Marque de l’espace.** Sur la page de connexion comme en haut de la barre latérale, le
+logo de l’entreprise s’affiche seul, sauf si la case « Afficher aussi le nom de
+l’entreprise » est cochée : le nom entier passe alors sous le logo, à 6 px, et l’en-tête
+de la marque perd sa hauteur fixe. Sinon, le nom de l’entreprise ne s’affiche que si elle
+n’a pas de logo, ou si son logo ne se charge pas : un logo en échec disparaît sans laisser de
+place, et une entreprise sans logo n’affiche que son nom, sans initiales ni logo de Gaia.
 Le nom suit `typography.headline` (fiche `brand-name`) ; il tient sur deux lignes au plus sur ordinateur, sur
-une ligne sur téléphone, et ne finit par « … » que s'il ne tient pas. Quand le logo
-s'affiche, le nom reste lu par les lecteurs d'écran.
-Un logo trop clair pour les fonds clairs (moins de 1,8:1 sur `connexion-haut`) n'est jamais
-modifié : l'espace montre à sa place le logo pour fond clair que l'entreprise a donné ;
-sinon, un logo d'une seule couleur prend, par un masque, la couleur que la console a retenue
+une ligne sur téléphone, et ne finit par « … » que s’il ne tient pas. Quand le logo
+s’affiche, le nom reste lu par les lecteurs d’écran.
+Un logo trop clair pour les fonds clairs (moins de 1,8:1 sur `connexion-haut` ; pour un logo
+de plusieurs couleurs, quand moins d’un quart de sa surface visible l’atteint) n’est jamais
+modifié : l’espace montre à sa place le logo pour fond clair que l’entreprise a donné ;
+sinon, un logo d’une seule couleur prend, par un masque, la couleur que la console a retenue
 (la même couleur plus soutenue, gris compris, ou la couleur primaire pour un logo plus clair
-que `connexion-haut`, blanc ou presque) ; un logo de plusieurs couleurs se pose sur une plaque
+que `connexion-haut`, blanc ou presque ; `obsidienne` si la couleur primaire n’atteint pas
+elle-même 1,8:1) ; un logo de plusieurs couleurs se pose sur une plaque
 blanche en relief (contour `gris-contour` de 1 px, ombre « ligne choisie »), aux angles continus
 (`rounded.element-de-menu`), de la hauteur du logo. Un logo qui a son propre fond le garde, sans
-plaque ; si ce fond est blanc, il se pose sur la plaque.
+plaque ; si ce fond est blanc, il se pose sur la plaque. Un logo en partie blanc, sans fond
+à lui et sans logo pour fond clair, s’affiche tel quel, sans plaque : la console prévient qu’une partie ne se verra pas et demande la
+version du logo avec son propre fond.
 
-**Zone du logo** (console, page Apparence, fiches `logo-drop`). Une vignette vide avec « + »
-à gauche, « Ajouter un logo » et sa consigne à droite : toute la zone est un seul bouton, qui
+**Zone du logo** (console, page Apparence et Nouvel espace, fiches `logo-drop`). Une vignette
+vide avec « + » à gauche, « Ajouter un logo » et sa consigne (SVG ou PNG, 1 Mo au plus) à
+droite : toute la zone est un seul bouton, qui
 ouvre le choix du fichier et prend un fichier glissé. Survolée, ou un fichier au-dessus, elle
 prend le fond `fond-neutre` et un contour `gris-texte`, plein pour un fichier glissé, avec
-« Déposez le fichier pour l'envoyer » et une flèche vers le haut. Pendant l'envoi, la vignette
+« Déposez le fichier pour l’envoyer » et une flèche vers le haut. Pendant l’envoi, la vignette
 tourne et la zone garde son dessin. Un fichier refusé met le contour en `rouge-texte`, avec sa
-phrase sous le champ ; le logo d'avant reste. Un logo choisi montre sa vignette, son nom, son
+phrase sous le champ ; le logo d’avant reste. Un logo choisi montre sa vignette, son nom, son
 format et son poids, puis « Remplacer » (secondaire) et « Retirer » (tertiaire), en petite taille.
 
 **Couleur des actions** (console, page Apparence et Nouvel espace, fiche `color-swatch`). Une
-pastille de la couleur écrite, à la hauteur d'un champ, ouvre le sélecteur de couleur de
-l'appareil ; à côté, la couleur en #RRGGBB, puis « Remettre la couleur de Gaia » (tertiaire,
+pastille de la couleur écrite, à la hauteur d’un champ, ouvre le sélecteur de couleur de
+l’appareil ; à côté, la couleur en #RRGGBB, puis « Remettre la couleur de Gaia » (tertiaire,
 petite taille), qui passe dessous sur téléphone et disparaît à la couleur de Gaia. Quand les
-écrans peignent une autre couleur (couleur primaire corrigée), une ligne d'information sous
-le champ le dit, avec une pastille de la couleur peinte ; elle n'empêche pas l'enregistrement.
+écrans peignent une autre couleur (couleur primaire corrigée), une ligne d’information sous
+le champ le dit, avec une pastille de la couleur peinte ; elle n’empêche pas l’enregistrement.
 
-**Aperçu de l'apparence** (console, page Apparence et Nouvel espace, fiche
-`branding-preview`). L'application puis la page de connexion, dessinées à leur taille
+**Aperçu de l’apparence** (console, page Apparence et Nouvel espace, fiche
+`branding-preview`). L’application puis la page de connexion, dessinées à leur taille
 (1024 × 640 px) puis réduites à la largeur de leur fenêtre, avec la marque et le thème des
 écrans : couleur primaire corrigée, logo recoloré, sur plaque ou remplacé, nom sous le logo.
 À droite des champs sur ordinateur, où il reste en vue ; entre les champs et les boutons sur
-téléphone. C'est une image : il ne prend pas le focus, les lecteurs d'écran ne le lisent pas,
+téléphone. C’est une image : il ne prend pas le focus, les lecteurs d’écran ne le lisent pas,
 et il change sans mouvement.
 
 On renomme une conversation là où son titre est affiché, dans sa ligne ou dans l’en-tête,
 sans boutons : Entrée enregistre, Échap annule, quitter le champ enregistre.
 
-`ActionButton` sépare l’apparence (`primary`, `secondary`, `ghost`, `destructive`) de
-la taille. Un bouton à texte (principal, secondaire, dangereux) fait 36 px de haut sur
+`ActionButton` sépare l’apparence (principal `primary`, secondaire `secondary`, tertiaire
+`ghost`, destructif `destructive`) de la taille. Un bouton à texte (principal, secondaire,
+destructif) fait 36 px de haut sur
 ordinateur et 40 px sur téléphone, sous 48rem (fiches `-telephone`), dans
 l’application comme dans la console, dans les dialogues aussi ; sur écran tactile, une
 zone de toucher invisible de 44 px l’entoure sans changer son dessin (décision du
 12.12.2026). Les cartes de connexion et d’invitation gardent leurs boutons `lg` de
-44 px, comme leurs champs. Un bouton à pictogramme seul fait 32 px partout, pictogramme
-en `gris-texte` (en `obsidienne` pour l’actualisation, `button-refresh`), sauf dans la
+44 px, comme leurs champs. Un bouton à pictogramme seul fait 32 px, pictogramme
+en `gris-texte` (en `obsidienne` pour l’actualisation, `button-refresh`), sauf « Envoyer » et
+« Revenir en bas » (36 px), le bouton du tiroir de navigation (44 px), et sauf dans la
 bande de la barre repliée : 40 px et pictogramme en `obsidienne`, comme les lignes de la
 barre qu’il remplace, dans la même zone de 44 px sur écran tactile.
 La console se signale à la racine de son document (`.gaia-console` sur `<html>`), pour
@@ -1062,12 +1078,13 @@ l’application ; la carte de connexion garde ses boutons de 44 px. Sur écran t
 chaque bouton de la console garde son dessin et une zone de toucher invisible de 44 px
 l’entoure ; les boutons à pictogramme seul (ⓘ, ⟳, « … », effacer une recherche, fermer
 une notification) gardent leur taille et reçoivent la même zone. Un libellé de bouton
-n’est jamais coupé ni abrégé : il revient à la ligne. La largeur suit le contenu, sauf
-demande explicite (`fullWidth`), notamment à la connexion.
+ou d’entrée de menu n’est jamais coupé ni abrégé : il revient à la ligne. La largeur suit
+le contenu, sauf demande explicite (`fullWidth`), notamment à la connexion.
 À l’appui, les boutons rétrécissent de 3 % ; avec mouvement réduit, leur taille reste stable.
 
 L’infobulle d’une commande apparaît après 0,3 s de survol, partout, et dès le focus au clavier.
-L’explication ⓘ s’ouvre sans attendre.
+L’explication ⓘ s’ouvre sans attendre. Échap la referme, le focus restant sur le ⓘ ; elle
+se referme aussi quand la page défile.
 
 Au survol, à la souris : un champ (texte, plusieurs lignes, nombre, date, liste, recherche) prend
 le bord `gris-texte` et le fond `fond-neutre`, sauf la zone de saisie du chat et la recherche de
@@ -1105,8 +1122,9 @@ elles ont la hauteur des autres boutons à texte.
 Une action associée à un formulaire le soumet avec sa validation native ; une action
 de copie laisse le dialogue ouvert. Annuler, Échap et le clic extérieur ferment sans
 soumettre, sauf pendant une mutation. Tant qu’un champ du dialogue contient un texte
-non enregistré, seul « Annuler » le ferme : Échap, le clic extérieur et le bouton
-« Fermer » caché sont sans effet, sans message, et le focus ne bouge pas.
+non enregistré, seul « Annuler » le ferme : Échap et le clic extérieur sont sans effet,
+sans message, et le focus ne bouge pas ; le bouton « Fermer » caché est retiré, comme
+pendant une mutation.
 Sur grand écran, grouper ces actions à droite, à leur largeur naturelle. Si une
 action passe seule sur une ligne, elle en occupe toute la largeur. Sous `40rem`,
 les actions du pied utilisent un texte de 15 px et une hauteur minimale de 40 px,
@@ -1129,9 +1147,11 @@ Seules les conversations de l’historique, bloquées le court instant où un me
 gardent leur aspect (décision du responsable du design, #317).
 
 **Dates, heures et nombres.** « 21 décembre à 14:05 » dans une phrase, « 21 décembre, 14:05 »
-dans une liste, « Aujourd’hui, 14:05 » le jour même. L'année s'ajoute si ce n'est pas l'année
-en cours, et toujours pour un cycle de crédits ; le premier du mois s'écrit « 1er ». Heure de
-Zurich. Les milliers se séparent par une espace insécable (12 000). Un pourcentage s’écrit « 42 % »,
+dans une liste, où le jour même s’écrit « Aujourd’hui, 14:05 » ; dans une phrase, la date
+est toujours écrite. L’année s’ajoute si ce n’est pas l’année
+en cours, et toujours pour un cycle de crédits ; le premier du mois s’écrit « 1er ». Heure de
+Zurich. Les milliers se séparent par une espace insécable (12 000) et les décimales suivent
+une virgule (1,5). Un pourcentage s’écrit « 42 % »,
 avec une espace insécable avant « % ». Une espace insécable précède
 « ? », « ! », « : », « ; » et « » », et suit « « ».
 
@@ -1149,7 +1169,8 @@ Chaque dialogue et chaque menu porte à ses bords un bouton « Fermer » caché 
 plupart des personnes ne le voient jamais (1 px, fiche `button-close-hidden`). Il ne
 sert qu’aux personnes aveugles ou malvoyantes qui utilisent un lecteur d’écran sur
 téléphone, sans touche Échap pour fermer. React Aria l’ajoute ; `@gaia/ui` lui donne
-ce nom en français.
+ce nom en français. Le tiroir de navigation n’en a pas : le bout de page resté visible,
+nommé « Fermer la navigation », en tient lieu.
 
 Dans l’application et la console fournisseur, toute actualisation manuelle
 utilise un bouton discret à pictogramme seul (`refaire`), sans libellé visible.
@@ -1157,7 +1178,7 @@ Pendant l’attente, `isPending` bloque les activations répétées et l’indic
 CSS de Gaia remplace le pictogramme sans modifier les dimensions ni le nom accessible.
 Quand un appui relit toute la page, elle n’a qu’un seul bouton, en haut à droite.
 Dans l’administration (Utilisateurs, Crédits, Journal), utiliser « Actualiser »,
-ou « Réessayer » après un échec en arrière-plan ; dans le dialogue des limites,
+ou « Réessayer » après un échec en arrière-plan ; dans l’édition des limites,
 « Actualiser les limites » ; dans Espaces, « Actualiser le suivi », à côté de
 l’heure du dernier relevé. Garder les données disponibles pendant l’actualisation
 et afficher l’avis d’échec si la reprise échoue. Si le premier chargement échoue,
@@ -1191,7 +1212,7 @@ puisqu’il concerne surtout la console fournisseur.
 Pour un tableau de consultation adoptant le modèle « Membres », utiliser
 `GaiaTable` et `GaiaTableAction` de `@gaia/ui`. Seules les colonnes, les données
 et les commandes sont propres à la page. Le repli suit la largeur disponible
-du tableau : 36 rem par défaut, 46 rem dans l’inventaire « Espaces ».
+du tableau : 36 rem par défaut, 46 rem dans « Espaces », « Service IA » et « Avis ».
 Ce composant est une variante explicite de tableau : il conserve les en-têtes
 Geist 600 de 13 px de « Membres » et la hauteur de ligne déterminée par le contenu,
 les marges internes et les commandes, plutôt que la densité générique de 52 px.
@@ -1216,7 +1237,7 @@ Sur les trois points, bas ouvre le menu sur le premier choix et haut sur le dern
 
 Dans « Service IA », chaque service est une carte : fond `blanc`, filet
 `gris-filet`, angles continus de 16 px (`element-de-menu` ; 10 px sans
-`corner-shape`). Son nom et son adresse en `gris-texte` sont à gauche, « Ajouter
+`corner-shape`). Son nom et, en `gris-texte`, son adresse sont à gauche, « Ajouter
 une connexion » à droite. Ses connexions d’inférence suivent, toujours ouvertes,
 séparées par un filet : nom et espaces (« clé 1 · 2 espaces »), « Remplacer la
 clé » et le menu « … », puis le tableau de leurs modèles (`GaiaTable`, repli à
@@ -1293,14 +1314,16 @@ vers lequel il reste des onglets s’efface sur 48 px.
 
 Pendant une action, réserver la place du libellé et de l’indicateur. La commande
 en attente reste la cible du pointeur et garde le focus ; un second appui ne
-relance pas la demande. Dans tout formulaire, y compris dans un dialogue, afficher
+relance pas la demande. Un interrupteur en attente reste dans l’état confirmé : l’anneau
+suit son libellé, à une place toujours réservée.
+Dans tout formulaire, y compris dans un dialogue, afficher
 l’erreur directement sous le champ concerné et l’associer à ce champ. Réutiliser
 la place de l’aide ; sans aide, réserver une seule ligne de texte, jamais plusieurs
 lignes vides pour anticiper le message le plus long. Si l’erreur affichée dépasse
-une ligne, la laisser revenir à la ligne sans la tronquer. Dans un dialogue, rien
+une ligne, la laisser revenir à la ligne sans la tronquer. Elle reste visible
+jusqu’à ce que la valeur soit valide. Dans un dialogue, rien
 n’est réservé avant les actions : un message qui ne vise pas un champ apparaît
-quand il existe. Elle reste visible
-jusqu’à ce que la valeur soit valide. Une erreur non liée à un champ peut utiliser
+quand il existe. Une erreur non liée à un champ peut utiliser
 une notification flottante (toast), sans y répéter une erreur de champ.
 Pour un résultat de page, utiliser `ActionToast` : Gaia y isole la file et les
 notifications RAC. La notification apparaît en haut, centrée sur la zone de travail
@@ -1312,8 +1335,9 @@ qu’on a quittée. Le lien et la fermeture offrent une cible d’au moins 32 px
 (44 px pour la fermeture sur l’écran de connexion).
 
 Sous un `TextField` RAC, utiliser `FieldFeedback` de `@gaia/ui`. Par exemple :
-`<FieldFeedback messages={[message]} error={invalid ? message : undefined} />`,
-avec `isInvalid={invalid}` sur le champ. Seule l’erreur active est annoncée et
+`<FieldFeedback reserveLine description={aide} error={invalid ? message : undefined} />`,
+avec `isInvalid={invalid}` sur le champ ; `reserveLine` réserve la ligne du message. Seule
+l’erreur active est annoncée et
 affichée en `rouge-texte` (`#B9453B`), à la place de l’aide facultative (`description`).
 Le libellé invalide peut avoir cette même couleur. Le texte suffit, sans pictogramme.
 L’astérisque d’un champ obligatoire prend la couleur du libellé, pas celle d’une
@@ -1325,9 +1349,10 @@ erreur et désigne cette phrase ; après le refus, le focus va au premier champ 
 La phrase s’efface dès qu’on modifie le réglage.
 Le texte d’aide d’une case à cocher suit son libellé à 4 px (`ligne-de-liste`), aligné sur lui.
 Le rouge canonique (`#D4574E`) n’est jamais un texte : il dessine le contour du
-bouton qui supprime ou qui coupe, et le pictogramme d’une entrée de menu dangereuse,
+bouton qui supprime ou qui coupe, et le pictogramme d’une entrée de menu qui supprime ou qui coupe,
 d’un statut en problème de la liste « Espaces » ou d’un modèle disparu dans
-« Service IA ».
+« Service IA », ainsi que le cadre et le pictogramme de l’alerte de crédits du chat
+(fiche `alert`).
 `rouge-texte` est le seul rouge de texte : erreur sous un champ, bouton et entrée
 de menu qui suppriment ou qui coupent, et, dans la console, problème à corriger,
 comme le nom d’une route IA dont le modèle a disparu. Une erreur écrite en rouge
@@ -1373,7 +1398,8 @@ raccourcit en tournant) ; « Gaia rédige… », réservé au moment où Gaia é
 document à part, comme un PDF (l’anneau s’écrit vite et le petit arc claque à sa
 place) ; « Attend votre accord » (double battement). En mouvement réduit,
 l’indicateur reste immobile, pâlit et revient (`pulsation`), comme l’anneau de
-chargement.
+chargement. Quand une réponse qu’on a vue s’écrire va à son terme (ni arrêtée, ni en échec),
+« Réponse terminée. » est annoncé aux lecteurs d’écran, sans s’afficher.
 
 Dans la navigation, distinguer page courante et focus sans souligner au survol.
 Dans le texte, garder le lien souligné : le trait suit la taille du texte, décalé de
@@ -1393,9 +1419,12 @@ vides, les messages de validation et les aides courtes de champ. Dans
 l’application, décider au cas par cas : ses phrases d’explication restent en clair.
 
 Le titre de l’onglet du navigateur nomme la page, puis le produit : « <page> · Gaia » dans l’application,
-« <page> · Console Gaia » dans la console. L’icône d’onglet est l’anneau de Gaia, dans les deux applications.
-Une adresse inconnue mène à « Page introuvable », et une erreur imprévue à une page d’erreur, en français, avec
-un lien de retour.
+« <page> · Console Gaia » dans la console. Une page rangée sous une autre les nomme
+toutes les deux (« Crédits · Administration · Gaia », « <espace> · <onglet> · Console Gaia ») ; le chat nomme la
+conversation ouverte, ou « Nouvelle conversation ». L’icône d’onglet est l’anneau de Gaia, dans les deux applications.
+Une adresse inconnue mène à « Page introuvable », avec un lien de retour (« Retour au chat », « Retour aux
+espaces ») ; une erreur imprévue mène à une page d’erreur (« Espace indisponible », « Console indisponible »),
+avec « Réessayer », qui recharge la page. Toutes sont en français.
 
 <!-- impeccable:design-map -->
 Name: Gaia — application
