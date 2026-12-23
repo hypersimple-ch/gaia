@@ -87,7 +87,7 @@ typography:
   table-header:
     fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "0.8125rem"
-    fontWeight: 500
+    fontWeight: 600
     lineHeight: 1.3
   code:
     fontFamily: "Geist Mono, ui-monospace, monospace"
@@ -1064,7 +1064,7 @@ l’entoure ; les boutons à pictogramme seul (ⓘ, ⟳, « … », effacer une 
 une notification) gardent leur taille et reçoivent la même zone. Un libellé de bouton
 n’est jamais coupé ni abrégé : il revient à la ligne. La largeur suit le contenu, sauf
 demande explicite (`fullWidth`), notamment à la connexion.
-À l’appui, les boutons rétrécissent de 1,5 % ; avec mouvement réduit, leur taille reste stable.
+À l’appui, les boutons rétrécissent de 3 % ; avec mouvement réduit, leur taille reste stable.
 
 L’infobulle d’une commande apparaît après 0,3 s de survol, partout, et dès le focus au clavier.
 L’explication ⓘ s’ouvre sans attendre.
@@ -1123,7 +1123,7 @@ déborderait sur la voisine, font elles-mêmes 44 px de haut (fiches `sidebar-it
 et `sidebar-item-selected-telephone`) ; un titre long y revient à la ligne.
 
 **Contrôle désactivé.** Un contrôle qui ne répond pas pour l’instant se voit : il est
-estompé (opacité de 45 à 50 %), comme « Annuler » d’un dialogue pendant « En cours… »,
+estompé (opacité de 50 %), comme « Annuler » d’un dialogue pendant « En cours… »,
 ou les suggestions et la zone de texte du chat pendant le chargement de l’historique.
 Seules les conversations de l’historique, bloquées le court instant où un message part,
 gardent leur aspect (décision du responsable du design, #317).

@@ -512,7 +512,8 @@ test('web: the search opened while the page updates after an answer keeps its te
   await f.complete('Deuxième message');
   const page = await signedInPage(t, f, { port, origin });
   const log = page.getByRole('log');
-  const gauge = percent => accountButton(page).getByText(`${percent} % de crédits consommés`, { exact: true }).waitFor();
+  // « % » after a no-break space: a text given as a pattern is read as written, its spaces not made plain.
+  const gauge = percent => accountButton(page).getByText(new RegExp(`^${percent}\u00a0% de crédits consommés$`)).waitFor();
   const history = page.getByRole('navigation', { name: 'Historique privé' });
   const search = page.getByRole('searchbox', { name: 'Rechercher une conversation' });
   const notices = page.getByText(/atteint 80/);
@@ -566,7 +567,7 @@ test('web: the search opened while the page updates after an answer keeps its te
   // The head of the menu of the account says who is signed in and, in the chat only, the credits its line shows.
   const inChat = await openAccountMenu(page);
   await inChat.getByText(email, { exact: true }).waitFor();
-  await inChat.getByText('90 % de crédits consommés', { exact: true }).waitFor();
+  await inChat.getByText(/^90\u00a0% de crédits consommés$/).waitFor();
   await inChat.getByRole('menuitem', { name: 'Réglages', exact: true }).click();
   await page.getByRole('heading', { name: 'Réglages', exact: true }).waitFor();
   const inSettings = await openAccountMenu(page);
@@ -816,7 +817,7 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
   // their order, a line before « Se déconnecter ».
   const account = await openAccountMenu(page);
   await account.getByText(email, { exact: true }).waitFor();
-  const credits = /\d+ % de crédits consommés/;
+  const credits = /\d+\u00a0% de crédits consommés/;
   const creditsInMenu = credits.exec(await account.innerText())?.[0];
   assert.deepEqual(await account.getByRole('menuitem').allInnerTexts(), ['Réglages', 'Administration', 'Donner votre avis', 'Se déconnecter']);
   const line = (await account.getByRole('separator').boundingBox()).y;
@@ -1714,6 +1715,18 @@ test('web: the history that loads shows three grey lines; « Vos conversations a
   let release = await hold(page, history);
   await page.goto(`${origin}/?new=1`);
   await assertLoading(bar);
+  // Off meanwhile, the field of the message and « Envoyer » are faded to 50 %, as every control that is off
+  // (#373); « Envoyer » keeps its fill, the colour of the espace.
+  const [field, send] = [page.getByRole('textbox', { name: 'Votre message' }), page.getByRole('button', { name: 'Envoyer', exact: true })];
+  assert.deepEqual([await field.isDisabled(), await send.isDisabled()], [true, true]);
+  for (const control of [field, send]) assert.equal(await control.evaluate(element => getComputedStyle(element).opacity), '0.5');
+  assert.equal(await send.evaluate(element => {
+    const probe = element.parentElement.appendChild(document.createElement('span'));
+    probe.style.color = 'var(--accent)';
+    const accent = getComputedStyle(probe).color;
+    probe.remove();
+    return getComputedStyle(element).backgroundColor === accent && element.querySelector('svg') !== null;
+  }), true, '« Envoyer » désactivé garde la couleur de l’espace et sa flèche');
   await release();
   await sentence.waitFor();
   assert.deepEqual([await heading.count(), await bar.locator('.gaia-skeleton').count()], [1, 0]);

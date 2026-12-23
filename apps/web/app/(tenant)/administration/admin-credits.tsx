@@ -1,6 +1,6 @@
 "use client";
 
-import { writtenNumber } from "@gaia/provisioning/format";
+import { writtenNumber, writtenPercent } from "@gaia/provisioning/format";
 import { ActionButton, ActionToast, FieldFeedback, Input, Label, Notice, Pictogram, RefreshButton, TextField } from "@gaia/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CreditAlert } from "../../../lib/backend";
@@ -11,11 +11,11 @@ import { useCreditDraft } from "./admin-credit-draft";
 import { creditLimitChanges, MAX_CREDIT_LIMIT, parseCreditLimit } from "./credit-limit-draft";
 
 // Consumption is fractional (microcredit precision, ticket #216); limits and envelopes stay whole credits.
-// `writtenNumber` writes both. Percentages keep their own writing (#349, out of scope).
-const percent = new Intl.NumberFormat("fr-CH", { style: "percent" });
+// `writtenNumber` writes both, `writtenPercent` their share: « 42 % » (#373).
 
+// The share of an envelope or of a limit that is consumed: rounded down, 100 % at most.
 function cappedPercent(consumed: number, total: number) {
-  return percent.format(Math.min(100, Math.floor(100 * consumed / total)) / 100);
+  return writtenPercent(Math.min(100, Math.floor(100 * consumed / total)));
 }
 
 type Cycle = {
@@ -273,7 +273,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
             {byModel.map(({ model, consumed }) => (
               <div key={model}><dt title={model}>{model}</dt><dd>
                 <meter aria-hidden="true" max={cycle.consumed || 1} value={consumed} />
-                <span>{percent.format(cycle.consumed ? consumed / cycle.consumed : 0)}</span>
+                <span>{writtenPercent(cycle.consumed ? Math.round(100 * consumed / cycle.consumed) : 0)}</span>
                 <small>{writtenNumber(consumed)} {consumed === 1 ? "crédit" : "crédits"}</small></dd></div>
             ))}
           </dl>

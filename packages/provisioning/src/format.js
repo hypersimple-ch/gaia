@@ -1,8 +1,8 @@
-// How Gaia writes a date, a time and a number, in the console fournisseur and in the application (DESIGN.md,
-// « Dates, heures et nombres », #352). The text comes from here: the names of the months, « 1er », the
-// separator of thousands. `Intl` only reads the day and the time in Zurich. For one number, Node writes
-// « 12'000 » and Chromium « 12 000 », and neither writes « 1er » (seen on 21.12.2026): a text they wrote
-// would differ between the server and the browser, and React would refuse the page it hydrates (#418).
+// How Gaia writes a date, a time, a number and a percentage, in the console fournisseur and in the application
+// (DESIGN.md, « Dates, heures et nombres », #352, #373). The text comes from here: the names of the months,
+// « 1er », the separator of thousands. `Intl` only reads the day and the time in Zurich. For one number, Node
+// writes « 12'000 » and Chromium « 12 000 », and neither writes « 1er » (seen on 21.12.2026): a text they
+// wrote would differ between the server and the browser, and React would refuse the page it hydrates (#418).
 //
 // A value that is not a date, or not a number, is written as it was given, rather than breaking the page that
 // shows it.
@@ -15,6 +15,11 @@ export function writtenNumber(value) {
   const decimals = fraction.replace(/0+$/, '');
   const sign = value < 0 && (Number(whole) || decimals) ? '-' : '';
   return `${sign}${whole.replace(/\B(?=(\d{3})+$)/g, '\u2019')}${decimals ? `,${decimals}` : ''}`;
+}
+
+// A percentage: « 42 % ». A no-break space (U+00A0) keeps the sign on the line of its number.
+export function writtenPercent(value) {
+  return `${writtenNumber(value)}\u00a0%`;
 }
 
 const months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];

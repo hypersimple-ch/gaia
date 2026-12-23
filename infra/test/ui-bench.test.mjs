@@ -452,6 +452,32 @@ test('an underlined action thickens under the mouse without moving anything, and
   assert.equal(await disabled.evaluate((element) => getComputedStyle(element).opacity), '0.65');
 });
 
+// /eteints: controls that are off, each of another kind, and an action that waits (#373). How faded one shows:
+// its own opacity and that of what holds it.
+test('a checkbox, the swatch of a colour, a field and a command of the rail that are off are all faded to 50 %; an action that waits stays at 65 %', async (t) => {
+  const page = await openBench(browser, '/eteints');
+  t.after(() => page.close());
+  const faded = (locator) => locator.evaluate((element) => {
+    let opacity = 1;
+    for (let node = element; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity);
+    return opacity;
+  });
+  const palette = page.getByLabel('Choisir la couleur dans la palette');
+  const off = {
+    'la case « Designer »': page.locator('label').filter({ has: page.getByRole('checkbox', { name: 'Designer' }) }).locator('[aria-hidden="true"]').first(),
+    'la pastille de la couleur': page.locator('label').filter({ has: palette }),
+    'le code de la couleur': page.getByRole('textbox', { name: 'Couleur primaire' }),
+    'le champ « Nom de l’espace »': page.getByRole('textbox', { name: 'Nom de l’espace' }),
+    'la commande « Nouvelle conversation » de la bande': page.getByRole('button', { name: 'Nouvelle conversation' }),
+  };
+  assert.deepEqual([await page.getByRole('checkbox', { name: 'Designer' }).isDisabled(), await palette.isDisabled()], [true, true]);
+  for (const [name, control] of Object.entries(off)) {
+    if (!name.startsWith('la case') && !name.startsWith('la pastille')) assert.equal(await control.isDisabled(), true, name);
+    assert.equal(await faded(control), 0.5, name);
+  }
+  assert.equal(await faded(page.getByRole('button', { name: 'Enregistrement…' })), 0.65);
+});
+
 // The help of a checkbox follows its label 4 px under it (DESIGN.md, ligne-de-liste), its text lined up on the
 // label's, after the box.
 test('the help of a checkbox follows its label 4 px under it, lined up on its text', async (t) => {

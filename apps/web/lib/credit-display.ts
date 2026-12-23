@@ -1,8 +1,10 @@
+import { writtenPercent } from '@gaia/provisioning/format';
+
 export type CreditAlertScope = 'company' | 'individual';
 
 export function formatCreditLabel(percent: number | null): string | undefined {
   if (percent === null) return undefined;
-  return `${Math.min(100, Math.max(0, percent))} % de crédits consommés`;
+  return `${writtenPercent(Math.min(100, Math.max(0, percent)))} de crédits consommés`;
 }
 
 export function creditNoticeMessage(scope: CreditAlertScope): string {
