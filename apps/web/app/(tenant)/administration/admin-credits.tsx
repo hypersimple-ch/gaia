@@ -1,9 +1,10 @@
 "use client";
 
-import { writtenNumber, writtenPercent } from "@gaia/provisioning/format";
+import { writtenNumber } from "@gaia/provisioning/format";
 import { ActionButton, ActionToast, FieldFeedback, Input, Label, Notice, Pictogram, RefreshButton, TextField } from "@gaia/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CreditAlert } from "../../../lib/backend";
+import { consumedShare, modelShare } from "../../../lib/credit-display";
 import { sessionFetch } from "../../../lib/session-fetch";
 import { CreditNotices } from "../credit-notice";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData } from "./admin-data";
@@ -11,12 +12,7 @@ import { useCreditDraft } from "./admin-credit-draft";
 import { creditLimitChanges, MAX_CREDIT_LIMIT, parseCreditLimit } from "./credit-limit-draft";
 
 // Consumption is fractional (microcredit precision, ticket #216); limits and envelopes stay whole credits.
-// `writtenNumber` writes both, `writtenPercent` their share: « 42 % » (#373).
-
-// The share of an envelope or of a limit that is consumed: rounded down, 100 % at most.
-function cappedPercent(consumed: number, total: number) {
-  return writtenPercent(Math.min(100, Math.floor(100 * consumed / total)));
-}
+// `writtenNumber` writes both; `consumedShare` and `modelShare` write their share: « 42 % » (#373).
 
 type Cycle = {
   id: string; startsOn: string; endsOn: string; envelope: number;
@@ -70,7 +66,7 @@ export function AdminCredits() {
               Fin du cycle&nbsp;: <AdminDate value={data.cycle.endsOn} form="cycle" />.</p>
             <dl className="tenant-credit-totals">
               <div><dt>Enveloppe du cycle</dt><dd>{writtenNumber(data.cycle.envelope)}</dd></div>
-              <div><dt>Crédits consommés</dt><dd>{writtenNumber(data.cycle.consumed)} <small>{data.cycle.envelope ? cappedPercent(data.cycle.consumed, data.cycle.envelope) : "—"}</small></dd></div>
+              <div><dt>Crédits consommés</dt><dd>{writtenNumber(data.cycle.consumed)} <small>{data.cycle.envelope ? consumedShare(data.cycle.consumed, data.cycle.envelope) : "—"}</small></dd></div>
               <div><dt>Crédits restants</dt><dd>{writtenNumber(Math.max(0, data.cycle.envelope - data.cycle.consumed))}</dd></div>
             </dl>
             <CreditNotices alerts={data.alerts} scope="company" />
@@ -229,7 +225,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
                         {hasPositiveLimit && <>
                           <meter aria-hidden="true" max={limit} value={Math.min(consumed, limit)}
                             data-threshold={atThreshold || undefined} />
-                          <small>({cappedPercent(consumed, limit)})</small>
+                          <small>({consumedShare(consumed, limit)})</small>
                           {atThreshold && <Pictogram name="alerte" className="tenant-credit-threshold" />}
                         </>}
                       </span>
@@ -273,7 +269,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
             {byModel.map(({ model, consumed }) => (
               <div key={model}><dt title={model}>{model}</dt><dd>
                 <meter aria-hidden="true" max={cycle.consumed || 1} value={consumed} />
-                <span>{writtenPercent(cycle.consumed ? Math.round(100 * consumed / cycle.consumed) : 0)}</span>
+                <span>{modelShare(consumed, cycle.consumed)}</span>
                 <small>{writtenNumber(consumed)} {consumed === 1 ? "crédit" : "crédits"}</small></dd></div>
             ))}
           </dl>

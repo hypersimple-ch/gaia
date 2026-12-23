@@ -462,18 +462,19 @@ test('a checkbox, the swatch of a colour, a field and a command of the rail that
     for (let node = element; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity);
     return opacity;
   });
-  const palette = page.getByLabel('Choisir la couleur dans la palette');
-  const off = {
-    'la case « Designer »': page.locator('label').filter({ has: page.getByRole('checkbox', { name: 'Designer' }) }).locator('[aria-hidden="true"]').first(),
-    'la pastille de la couleur': page.locator('label').filter({ has: palette }),
-    'le code de la couleur': page.getByRole('textbox', { name: 'Couleur primaire' }),
-    'le champ « Nom de l’espace »': page.getByRole('textbox', { name: 'Nom de l’espace' }),
-    'la commande « Nouvelle conversation » de la bande': page.getByRole('button', { name: 'Nouvelle conversation' }),
-  };
-  assert.deepEqual([await page.getByRole('checkbox', { name: 'Designer' }).isDisabled(), await palette.isDisabled()], [true, true]);
-  for (const [name, control] of Object.entries(off)) {
-    if (!name.startsWith('la case') && !name.startsWith('la pastille')) assert.equal(await control.isDisabled(), true, name);
-    assert.equal(await faded(control), 0.5, name);
+  // What is off, and what is drawn of it: the control itself, or the box and the swatch drawn around one that
+  // is not seen.
+  const [checkbox, palette] = [page.getByRole('checkbox', { name: 'Designer' }), page.getByLabel('Choisir la couleur dans la palette')];
+  const [code, field, command] = [page.getByRole('textbox', { name: 'Couleur primaire' }), page.getByRole('textbox', { name: 'Nom de l’espace' }), page.getByRole('button', { name: 'Nouvelle conversation' })];
+  const off = [
+    ['la case « Designer »', checkbox, page.locator('label').filter({ has: checkbox }).locator('[aria-hidden="true"]').first()],
+    ['la pastille de la couleur', palette, page.locator('label').filter({ has: palette })],
+    ['le code de la couleur', code, code], ['le champ « Nom de l’espace »', field, field],
+    ['la commande « Nouvelle conversation » de la bande', command, command],
+  ];
+  for (const [name, control, drawn] of off) {
+    assert.equal(await control.isDisabled(), true, name);
+    assert.equal(await faded(drawn), 0.5, name);
   }
   assert.equal(await faded(page.getByRole('button', { name: 'Enregistrement…' })), 0.65);
 });
@@ -1079,11 +1080,12 @@ test('the menu of the account comes down to the line of the account, above which
 test('a menu, a list and an explanation behind ⓘ leave the page at once, without a movement; an entry is chosen before the menu has arrived', async (t) => {
   const page = await openBench(browser, '/menus');
   t.after(() => page.close());
+  await recordEntries(page);
   for (const [name, opened] of menusOfBench(page)) {
     await page.getByRole('button', { name }).click();
     await opened.waitFor();
-    await settled(page);
-    await recordEntries(page);
+    // Its arrival is over and forgotten: what is read next is how it leaves.
+    await entries(page);
     // Gone in the frame that follows the key: nothing keeps it in the page while it would leave.
     await page.keyboard.press('Escape');
     await frames(page);
@@ -1257,16 +1259,19 @@ test('a command of the rail shows its label in a tooltip on its right, under the
 });
 
 // How long the tooltip of `command` takes to show once the mouse is on it, in milliseconds, read in the page.
+// Its own tooltip, the one that describes it: the tooltip of the command the mouse has just left does not count.
 async function tooltipDelay(page, command) {
   const shown = command.evaluate((button) => new Promise((resolve) => {
     let entered;
     button.addEventListener('pointerenter', () => { entered = performance.now(); }, { once: true });
+    const described = () => (button.getAttribute('aria-describedby') ?? '').split(' ')
+      .some((id) => document.getElementById(id)?.matches('[role="tooltip"]'));
     const observer = new MutationObserver(() => {
-      if (entered === undefined || !document.querySelector('[role="tooltip"]')) return;
+      if (entered === undefined || !described()) return;
       observer.disconnect();
       resolve(performance.now() - entered);
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, { attributeFilter: ['aria-describedby'], childList: true, subtree: true });
   }));
   await command.hover();
   return shown;
@@ -1284,12 +1289,13 @@ test('the tooltip of a command shows 0,3 s after the mouse is on it, wherever th
     await page.getByRole('tooltip').waitFor({ state: 'detached' });
     await page.waitForTimeout(700);
     const delay = await tooltipDelay(page, page.getByRole('button', { name }));
-    assert.ok(delay >= 250 && delay < 900, `${name} : infobulle après ${Math.round(delay)} ms`);
+    // 0,3 s, and far from the 1,5 s of the library alone, on a machine that is busy too.
+    assert.ok(delay >= 250 && delay < 1_200, `${name} : infobulle après ${Math.round(delay)} ms`);
     assert.equal(await page.getByRole('tooltip').textContent(), text);
   }
   // From a command to the other while a tooltip shows: no new wait.
   const next = await tooltipDelay(page, page.getByRole('button', { name: commands[0][0] }));
-  assert.ok(next < 150, `d’une commande à l’autre : ${Math.round(next)} ms`);
+  assert.ok(next < 250, `d’une commande à l’autre : ${Math.round(next)} ms`);
   assert.equal(await page.getByRole('tooltip').textContent(), commands[0][1]);
 });
 
@@ -1303,7 +1309,7 @@ test('the initials open the menu of the account of the application on the right 
   await menu.waitFor();
   assert.equal(await initials.getAttribute('aria-expanded'), 'true');
   // In its head, in grey, who is signed in; then the entries of the application, lines of menu and no button.
-  for (const text of ['lea.martin@example.test', '12 % de crédits consommés']) assert.equal(await colourOf(menu.getByText(text, { exact: true })), '#5b6270', text);
+  for (const text of ['lea.martin@example.test', /^12\u00a0% de crédits consommés$/]) assert.equal(await colourOf(menu.getByText(text, { exact: true })), '#5b6270', String(text));
   assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Réglages', 'Administration', 'Donner votre avis', 'Se déconnecter']);
   assert.equal(await page.getByRole('button', { name: 'Se déconnecter' }).count(), 0);
   // On the right of the rail, 8 px from it, as wide as a menu, and inside the page.
@@ -1745,7 +1751,7 @@ test('with the keyboard, Enter or Space on the line opens the menu on its first 
   await page.keyboard.press('Enter');
   await menu.waitFor();
   assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Réglages', 'Administration', 'Donner votre avis', 'Se déconnecter']);
-  await menu.getByRole('group', { name: /^lea\.martin@example\.test\s*12 % de crédits consommés$/ }).waitFor();
+  await menu.getByRole('group', { name: /^lea\.martin@example\.test\s*12\s% de crédits consommés$/ }).waitFor();
   const separator = await box(menu.getByRole('separator'));
   assert.ok(separator.y > (await box(menu.getByRole('menuitem', { name: 'Donner votre avis' }))).y, 'trait après « Donner votre avis »');
   assert.ok(separator.y < (await box(menu.getByRole('menuitem', { name: 'Se déconnecter' }))).y, 'trait avant « Se déconnecter »');

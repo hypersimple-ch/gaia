@@ -1,5 +1,5 @@
 // How Gaia writes a date, a time, a number and a percentage, in the console fournisseur and in the application
-// (DESIGN.md, « Dates, heures et nombres », #352, #373). The text comes from here: the names of the months,
+// (DESIGN.md, « Dates, heures et nombres », #352; the percentage, « 42 % », is decided in #373). The text comes from here: the names of the months,
 // « 1er », the separator of thousands. `Intl` only reads the day and the time in Zurich. For one number, Node
 // writes « 12'000 » and Chromium « 12 000 », and neither writes « 1er » (seen on 21.12.2026): a text they
 // wrote would differ between the server and the browser, and React would refuse the page it hydrates (#418).
