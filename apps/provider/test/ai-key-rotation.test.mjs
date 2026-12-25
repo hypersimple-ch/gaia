@@ -228,7 +228,7 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
     discovery: [runtime.inference.discovery(prod.id), runtime.inference.discovery(essais.id)],
     spaces: runtime.inference.spacesUsing({ connectionId: prod.id }),
     assignments: runtime.inference.inferenceAssignments(),
-    alpesRoutes: await runtime.workspaces.readInferenceRoutes('alpes'),
+    alpesRoutes: await runtime.workspaces.inferencePort().readRoutes('alpes'),
   });
   assertNoSecretLeaks(registryReads, 'registry and workspace reads');
 
