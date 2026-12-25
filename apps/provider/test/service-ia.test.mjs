@@ -12,7 +12,7 @@ import {
   selectedConnection,
   serviceIaHref,
 } from '../src/service-ia.ts';
-import { listServicesWithConnections } from '../src/ai-services.ts';
+import { listServicesWithConnections } from '../src/inference-control-plane.ts';
 
 const services = [
   {

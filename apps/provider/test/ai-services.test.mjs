@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { openAiServices } from '../src/ai-services.ts';
+import { openInferenceControlPlane } from '../src/inference-control-plane.ts';
 
 const keys = {
   a1: 'cle-de-test-A-1-0123456789',
@@ -35,7 +35,7 @@ async function consoleState(t, { origins = '' } = {}) {
     await rm(directory, { recursive: true, force: true });
   });
   Object.assign(process.env, env);
-  return { directory, registry: openAiServices() };
+  return { directory, registry: openInferenceControlPlane() };
 }
 
 // Everything the console writes out while a test runs, to prove no key reaches a log.

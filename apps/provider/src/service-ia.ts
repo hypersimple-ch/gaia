@@ -1,5 +1,5 @@
 import { dayInSentence, writtenNumber } from '@gaia/provisioning/format';
-import type { PublishedPrice } from './ai-services.ts';
+import type { PublishedPrice } from './inference-control-plane.ts';
 
 /** Returns the first string value from a Next.js search parameter. */
 export function firstParam(value: string | string[] | undefined): string | undefined {

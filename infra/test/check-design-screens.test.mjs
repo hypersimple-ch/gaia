@@ -15,8 +15,9 @@ import * as chat from '../../scripts/check-design/chat.mjs';
 import * as fournisseur from '../../scripts/check-design/console.mjs';
 import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
 import { brandingInput } from '../../packages/provisioning/src/index.js';
-import { capturesConfig, concurrencyOf, defaultConcurrency, prepareCapturesDir, RunnerOptionError, runTasks } from '../../scripts/check-design/runner.mjs';
-import { captureName, coverageOf, grandEcran, pagesLeftOut, passes, planOf, ScreenListError, screens, selectScreens, sessions, shardOf, states, unopenedPages, viewportsOf } from '../../scripts/check-design/screens.mjs';
+import { buildRunPlan, capturesConfig, concurrencyOf, coverageOf, defaultConcurrency, pagesLeftOut, planOf, prepareCapturesDir, RunnerOptionError, runPlan, runTasks, ScreenListError, selectScreens, shardOf, unopenedPages } from '../../scripts/check-design/plan.mjs';
+import { captureName, grandEcran, passes, sessions, states, viewportsOf } from '../../scripts/check-design/screen-meta.mjs';
+import { screens } from '../../scripts/check-design/screens.mjs';
 import { withDisposableRun } from '../../scripts/disposable-console.mjs';
 
 const reach = async () => {};
@@ -567,9 +568,9 @@ test('the private chat fixture answer exercises representative GFM Markdown for 
 const provider = (file) => `apps/provider/src/${file}`;
 
 test('the fictitious espaces behind the console fournisseur answer in the shapes the console reads', () => {
-  const credits = declaredKeys(provider('workspaces.ts'), 'export type ProviderCredits = {');
-  const cycle = declaredKeys(provider('workspaces.ts'), 'cycle: {');
-  const next = declaredKeys(provider('workspaces.ts'), 'next?: {');
+  const credits = declaredKeys(provider('tenant-client.ts'), 'export type ProviderCredits = {');
+  const cycle = declaredKeys(provider('tenant-client.ts'), 'cycle: {');
+  const next = declaredKeys(provider('tenant-client.ts'), 'next?: {');
   hasShape(fournisseur.credits, credits, 'crédits');
   hasShape(fournisseur.credits.cycle, cycle, 'cycle de crédits');
   hasShape(fournisseur.credits.next, next, 'prochain cycle');
@@ -581,15 +582,15 @@ test('the fictitious espaces behind the console fournisseur answer in the shapes
   hasShape(fournisseur.connexionGoogle, google, 'connexion Google');
   hasShape(fournisseur.connexionGoogleDesactivee, google, 'connexion Google désactivée');
   assert.deepEqual([fournisseur.connexionGoogle.google, fournisseur.connexionGoogleDesactivee.google], [true, false]);
-  const feedback = declaredKeys(provider('workspaces.ts'), 'export type FeedbackSetting = {');
+  const feedback = declaredKeys(provider('tenant-client.ts'), 'export type FeedbackSetting = {');
   hasShape(fournisseur.recueilAvis, feedback, 'recueil des avis');
   hasShape(fournisseur.recueilAvisEteint, feedback, 'recueil des avis éteint');
   assert.deepEqual([fournisseur.recueilAvis.enabled, fournisseur.recueilAvisEteint.enabled], [true, false]);
 });
 
 test('the common registry of AI services the console shows answers in the shapes the registry declares, and holds no key', () => {
-  const service = declaredKeys(provider('ai-services.ts'), 'export type AiService = {');
-  const connection = declaredKeys(provider('ai-services.ts'), 'export type AiConnection = {');
+  const service = declaredKeys(provider('inference-control-plane.ts'), 'export type AiService = {');
+  const connection = declaredKeys(provider('inference-control-plane.ts'), 'export type AiConnection = {');
   assert.ok(fournisseur.registreServices.length > 1);
   for (const item of fournisseur.registreServices) {
     const { connections, ...declared } = item;
@@ -607,10 +608,10 @@ test('the common registry of AI services the console shows answers in the shapes
 });
 
 test('the models of the common registry answer in the shapes the registry declares, with published prices only', () => {
-  const discovery = declaredKeys(provider('ai-services.ts'), 'export type AiModelDiscovery = {');
-  const discovered = declaredKeys(provider('ai-services.ts'), 'export type DiscoveredModel = {');
-  const registered = declaredKeys(provider('ai-services.ts'), 'export type AiRegisteredModel = {');
-  const price = declaredKeys(provider('ai-services.ts'), 'export type PublishedPrice = {');
+  const discovery = declaredKeys(provider('inference-control-plane.ts'), 'export type AiModelDiscovery = {');
+  const discovered = declaredKeys(provider('inference-control-plane.ts'), 'export type DiscoveredModel = {');
+  const registered = declaredKeys(provider('inference-control-plane.ts'), 'export type AiRegisteredModel = {');
+  const price = declaredKeys(provider('inference-control-plane.ts'), 'export type PublishedPrice = {');
   const connections = fournisseur.registre.flatMap(({ connections: own }) => own);
   assert.ok(connections.length > 1);
   for (const connection of connections) {
@@ -650,7 +651,7 @@ test('the models of the common registry answer in the shapes the registry declar
 
 
 test('the espaces concerned by each connection and each pre-registered model answer in the shape the console reads, derived from the assignments', () => {
-  const space = declaredKeys(provider('ai-services.ts'), 'export type RegistrySpace = {');
+  const space = declaredKeys(provider('inference-control-plane.ts'), 'export type RegistrySpace = {');
   const slugs = new Set(fournisseur.inventaire.map(({ slug }) => slug));
   const names = new Map(fournisseur.inventaire.map(({ slug, nom }) => [slug, nom]));
   // Each fictitious espace answers its own assignments; a connection and a model can concern several
@@ -1043,6 +1044,51 @@ test('prepareCapturesDir cleans only the active directory when enabled and prese
 
   prepareCapturesDir(capturesConfig({ noCaptures: true, defaultDir }));
   assert.equal(existsSync(join(defaultDir, 'old-default.png')), true);
+});
+
+test('buildRunPlan validates options and screens and runPlan orchestrates adapters in-process', async () => {
+  const appScreen = screen('accueil', ['repos']);
+  const consoleScreen = screen('console-accueil', ['repos'], { session: 'fournisseur' });
+  const plan = buildRunPlan({
+    screens: [appScreen],
+    consoleScreens: [consoleScreen],
+    consoleSessions: ['fournisseur'],
+    ecran: ['console-accueil'],
+    consoleOnly: true,
+    shard: '1/1',
+    concurrency: '2',
+    noCaptures: true,
+    defaultCapturesDir: '/tmp/ignored',
+  });
+  assert.equal(plan.selection.needsTenant, false);
+  assert.equal(plan.selection.needsConsole, true);
+  assert.equal(plan.appPlan.length, 0);
+  assert.equal(plan.consolePlan.length, 1);
+
+  const calls = [];
+  const fakeRun = {
+    signal: new AbortController().signal,
+    stage: (stage) => calls.push(`stage:${stage}`),
+    onCleanup: () => {},
+  };
+  const result = await runPlan(plan, {
+    withTenant: async () => { throw new Error('tenant must not start'); },
+    withRun: async (fn) => { calls.push('withRun'); return fn(fakeRun); },
+    launchBrowser: async () => ({ close: async () => {} }),
+    prepareEspace: async () => { throw new Error('espace must not prepare'); },
+    startConsoles: async () => ({ remplie: { origin: 'https://console.invalid' }, vide: { origin: 'https://vide.invalid' } }),
+    setApparence: async () => {},
+    inspectScreen: async (_browser, _site, _check, render, pass, viewport) => {
+      calls.push(`inspect:${render.ecran}:${pass.forcedColours}:${viewport.width}`);
+      return [{ rule: 'test', ecran: render.ecran }];
+    },
+    check: { finish: () => ({ findings: [{ rule: 'coverage' }], planned: ['x'] }) },
+    prepareDir: () => calls.push('prepareDir'),
+  });
+  assert.equal(result.findings.length, 4); // 2 passes (normal + forced colours) × 2 viewports (390, 1366)
+  assert.deepEqual(result.coverage, []); // filtered run skips global DESIGN.md coverage
+  assert.ok(calls.includes('withRun'));
+  assert.ok(calls.includes('prepareDir'));
 });
 
 test('check-design-screen CLI validates --captures and --no-captures before Docker, Chromium, or touching directories', (t) => {

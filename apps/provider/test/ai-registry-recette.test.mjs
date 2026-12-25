@@ -72,8 +72,8 @@ test('recette: a model removed from a synthetic service is flagged, refused for 
   for (let n = 0; n < 200 && runtime.workspaces.list()[0]?.status !== 'ready'; n++) await delay(30);
   assert.equal(runtime.workspaces.list()[0].status, 'ready');
 
-  const service = runtime.aiServices.declareService(new URLSearchParams({ label: 'A', endpoint: `${serviceOrigin}/v1` }));
-  const connection = runtime.aiServices.registerConnection(service.id, new URLSearchParams({ label: 'clé 1', key }));
+  const service = runtime.inference.declareService(new URLSearchParams({ label: 'A', endpoint: `${serviceOrigin}/v1` }));
+  const connection = runtime.inference.registerConnection(service.id, new URLSearchParams({ label: 'clé 1', key }));
   const { cookie: setCookie } = runtime.access.signIn(new URLSearchParams(credentials));
   const cookie = setCookie.split(';')[0];
   const { session: { csrf } } = runtime.access.sessionFor(cookie);
@@ -84,7 +84,7 @@ test('recette: a model removed from a synthetic service is flagged, refused for 
   // A first successful discovery, then alpha-v2 is pre-registered and assigned to the chat of Alpes.
   const first = await post(discover, '/api/ai-models/discovery', {}, { connectionId: connection.id });
   assert.equal(first.status, 200);
-  const alpha = runtime.aiServices.registerModel(connection.id, new URLSearchParams({ model: 'alpha-v2' }));
+  const alpha = runtime.inference.registerModel(connection.id, new URLSearchParams({ model: 'alpha-v2' }));
   const assigned = await post(assign, '/api/workspaces/alpes/assignments', { slug: 'alpes' },
     { model: alpha.id, usage: 'chat', name: 'Alpha', inputCreditsPerMillion: '500', outputCreditsPerMillion: '1500' });
   assert.equal(assigned.status, 201);
@@ -112,12 +112,12 @@ test('recette: a model removed from a synthetic service is flagged, refused for 
 
   // The existing assignment is neither replaced nor erased: the instance still holds it, exactly as pushed.
   assert.deepEqual(held[0], before);
-  const stored = await runtime.workspaces.readInferenceRoutes('alpes');
+  const stored = await runtime.inference.readRoutes('alpes');
   assert.deepEqual(stored, [before]);
 
   // The espaces concerned are shown for the connection and for the model, from the pushed assignment.
-  assert.deepEqual(runtime.workspaces.spacesUsing({ connectionId: connection.id }), [{ slug: 'alpes', name: 'Atelier des Alpes' }]);
-  assert.deepEqual(runtime.workspaces.spacesUsing({ connectionId: connection.id, model: 'alpha-v2' }), [{ slug: 'alpes', name: 'Atelier des Alpes' }]);
+  assert.deepEqual(runtime.inference.spacesUsing({ connectionId: connection.id }), [{ slug: 'alpes', name: 'Atelier des Alpes' }]);
+  assert.deepEqual(runtime.inference.spacesUsing({ connectionId: connection.id, model: 'alpha-v2' }), [{ slug: 'alpes', name: 'Atelier des Alpes' }]);
 
   // Deleting the still-assigned model, and its connection, is refused, naming the espace concerned.
   const modelDeletion = await post(deleteModel, '/api/ai-models/delete', null, { modelId: alpha.id });
@@ -126,6 +126,6 @@ test('recette: a model removed from a synthetic service is flagged, refused for 
   const connectionDeletion = await post(deleteConnection, '/api/ai-services/connections/delete', null, { connectionId: connection.id });
   assert.equal(connectionDeletion.status, 409);
   assert.deepEqual((await connectionDeletion.json()).spaces, [{ slug: 'alpes', name: 'Atelier des Alpes' }]);
-  assert.ok(runtime.aiServices.models().some((model) => model.id === alpha.id));
-  assert.ok(runtime.aiServices.connections(service.id).some((own) => own.id === connection.id));
+  assert.ok(runtime.inference.models().some((model) => model.id === alpha.id));
+  assert.ok(runtime.inference.connections(service.id).some((own) => own.id === connection.id));
 });

@@ -1,7 +1,7 @@
 import { ActionLink, GaiaBreadcrumb, GaiaTabNavigation, Notice, Pictogram } from '@gaia/ui';
 import type { ReactNode } from 'react';
 import { providerRuntime } from '../../../lib/runtime';
-import { listServicesWithConnections } from '../../../src/ai-services';
+import { listServicesWithConnections } from '../../../src/inference-control-plane';
 import { workspaceSheetStatus } from '../../../src/inventory';
 import { canEditWorkspaceSettings, type Workspace } from '../../../src/workspaces';
 import { workspaceSheetBack, workspaceSheetHref, workspaceSectionLabels, workspaceSheetProvenance, type WorkspaceSearchParams, type WorkspaceSection } from '../../../src/workspace-sheet';
@@ -27,7 +27,7 @@ export function WorkspaceSheet({ workspace, csrf, email, section, searchParams, 
   const { slug, name, origin } = workspace;
   const editable = canEditWorkspaceSettings(workspace);
   const back = workspaceSheetBack(searchParams, slug);
-  const services = searchParams.depuis === 'connexion' ? listServicesWithConnections(providerRuntime().aiServices) : [];
+  const services = searchParams.depuis === 'connexion' ? listServicesWithConnections(providerRuntime().inference) : [];
   const provenance = workspaceSheetProvenance(searchParams, slug, services);
   const href = (selected: WorkspaceSection) => workspaceSheetHref(slug, selected, searchParams);
   const clientHref = origin && editable ? origin : undefined;

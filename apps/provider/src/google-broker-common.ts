@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { BoundedReadError, readBoundedJson } from './tenant-client.ts';
 
 export const brokerHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 export const attemptLifetime = 600_000;
@@ -71,23 +72,11 @@ export function pruneExpired<T extends { expires: number }>(map: Map<string, T>,
 export async function readBoundedJsonBody(request: Request, maxBytes = 4096): Promise<Record<string, unknown> | 'too_large' | 'invalid'> {
   if (!request.body) return 'invalid';
   try {
-    const reader = request.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) {
-        await reader.cancel();
-        return 'too_large';
-      }
-      chunks.push(value);
-    }
-    const parsed = JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+    const parsed = await readBoundedJson(request.body, maxBytes);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 'invalid';
     return parsed as Record<string, unknown>;
-  } catch {
+  } catch (error) {
+    if (error instanceof BoundedReadError && error.code === 'too_large') return 'too_large';
     return 'invalid';
   }
 }

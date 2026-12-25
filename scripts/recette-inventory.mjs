@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync, fork } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { withDisposableConsole } from './disposable-console.mjs';
 import { assertNoTouchZone, assertTouchZones, withTouchPage } from './recette-touch-zone.mjs';
 
 // Each row of the inventory reads at once (#230): the cells are aligned at the top, the first line of each
@@ -130,61 +124,32 @@ function deferredWorkHeldOnDemand() {
 
 // Read-only acceptance against the real provider with a disposable SQLite inventory.
 // No operation against a tenant or existing provider inventory is performed.
-const root = fileURLToPath(new URL('..', import.meta.url));
-const directory = mkdtempSync(join(tmpdir(), 'gaia-inventory-recipe-'));
-const listener = createServer();
-listener.listen(0, '127.0.0.1');
-await once(listener, 'listening');
-const port = listener.address().port;
-await new Promise(resolve => listener.close(resolve));
-const origin = `http://127.0.0.1:${port}`;
-const email = 'inventory-recipe@example.invalid';
-const password = randomBytes(24).toString('hex');
-const env = {
-  ...process.env,
-  NODE_ENV: 'production',
-  PORT: String(port),
-  GAIA_PROVIDER_HOST: '127.0.0.1',
-  GAIA_PROVIDER_ORIGIN: origin,
-  GAIA_PROVIDER_STATE_DIR: directory,
-  GAIA_PROVIDER_STATE_KEY: randomBytes(32).toString('hex'),
-  GAIA_PROVIDER_EMAIL: email,
-  GAIA_PROVIDER_PASSWORD: password,
-  GAIA_TENANT_ORIGIN_SUFFIX: 'localhost',
-  GAIA_PROVISION_COMMAND: '/usr/bin/false', // Fail closed if an operation is attempted.
-};
-let provider, browser;
-try {
-  // A blocked space retains its encrypted initial request for display and recovery.
-  execFileSync(process.execPath, ['--input-type=module', '-e', `
-    import { openWorkspaces } from './apps/provider/src/workspaces.ts';
-    openWorkspaces().create(new URLSearchParams({
-      slug: 'fixture-jura', name: 'Jura', email: 'accueil@example.invalid', color: '#263e6c',
-    }));
-  `], { cwd: root, env });
-  const db = new DatabaseSync(join(directory, 'provider.sqlite'));
-  try {
-    const insert = db.prepare('INSERT INTO workspace (slug, name, origin, status, handoff_until) VALUES (?, ?, ?, ?, ?)');
-    insert.run('fixture-a-leman', 'Léman Services', 'https://lac.localhost', 'complete', null);
-    insert.run('fixture-alpes', 'Alpes', 'https://alpes.localhost', 'ready', Date.now() + 3600_000);
-    // The last change of the apparence of Alpes is not confirmed: its row says so under its status.
-    db.prepare('INSERT INTO branding_intent (slug, requested) VALUES (?, ?)').run('fixture-alpes', JSON.stringify({ name: 'Alpes', color: '#263e6c' }));
-  } finally {
-    db.close();
-  }
-  provider = fork(join(root, 'apps/provider/server.mjs'), [], { cwd: root, env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
-  await Promise.race([
-    once(provider, 'message').then(([message]) => assert.equal(message.type, 'gaia-provider-ready')),
-    once(provider, 'exit').then(([code]) => { throw Error(`Console arrêtée avant la recette (${code})`); }),
-  ]);
-  browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
-  await page.goto(origin);
-  await page.getByLabel('Adresse e-mail', { exact: true }).fill(email);
-  await page.getByRole('button', { name: 'Continuer', exact: true }).click();
-  await page.getByLabel('Mot de passe', { exact: true }).fill(password);
-  await page.getByLabel('Mot de passe', { exact: true }).press('Enter');
-  await page.waitForURL(`${origin}/`);
+await withDisposableConsole({
+  prefix: 'gaia-inventory-recipe-',
+  email: 'inventory-recipe@example.invalid',
+  nodeEnv: 'production',
+  provisionCommand: '/usr/bin/false', // Fail closed if an operation is attempted.
+  browser: true,
+  async seed({ stateDir, env, checkout }) {
+    // A blocked space retains its encrypted initial request for display and recovery.
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { openWorkspaces } from './apps/provider/src/workspaces.ts';
+      openWorkspaces().create(new URLSearchParams({
+        slug: 'fixture-jura', name: 'Jura', email: 'accueil@example.invalid', color: '#263e6c',
+      }));
+    `], { cwd: checkout, env });
+    const db = new DatabaseSync(join(stateDir, 'provider.sqlite'));
+    try {
+      const insert = db.prepare('INSERT INTO workspace (slug, name, origin, status, handoff_until) VALUES (?, ?, ?, ?, ?)');
+      insert.run('fixture-a-leman', 'Léman Services', 'https://lac.localhost', 'complete', null);
+      insert.run('fixture-alpes', 'Alpes', 'https://alpes.localhost', 'ready', Date.now() + 3600_000);
+      // The last change of the apparence of Alpes is not confirmed: its row says so under its status.
+      db.prepare('INSERT INTO branding_intent (slug, requested) VALUES (?, ?)').run('fixture-alpes', JSON.stringify({ name: 'Alpes', color: '#263e6c' }));
+    } finally {
+      db.close();
+    }
+  },
+}, async ({ origin, browser, page }) => {
   await page.waitForLoadState('networkidle');
   const search = page.getByRole('searchbox', { name: 'Rechercher un espace' });
   const filter = page.getByRole('button', { name: /État/ });
@@ -440,11 +405,4 @@ try {
   assert.match(await filter.innerText(), /Déploiement bloqué/);
   assert.deepEqual(writes, [], 'Consulter les réglages ne déclenche aucune opération.');
   console.log('OK : cinq sections, sans Assistance, et retour aux mêmes critères.');
-} finally {
-  await browser?.close();
-  if (provider && provider.exitCode === null && provider.signalCode === null) {
-    provider.kill();
-    await once(provider, 'exit');
-  }
-  rmSync(directory, { recursive: true, force: true });
-}
+});

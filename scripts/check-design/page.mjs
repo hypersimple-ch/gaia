@@ -10,9 +10,8 @@
 import { writeFileSync } from 'node:fs';
 import { paintedPrimary, shadesOf, shownApparence, shownLogo, textOnPrimary } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
-import { readComponents } from './components.mjs';
-import { focusFindings, focusRules, forcedColoursFindings, legibilityFindings, surfaceBehind, toldByText, withFills } from './contrast.mjs';
-import { DesignError, readExceptions, readNuances, screenRules } from './design.mjs';
+import { focusFindings, forcedColoursFindings, legibilityFindings, surfaceBehind, toldByText, withFills } from './contrast.mjs';
+import { componentProperties, DesignError, focusRules, ofLogo, screenRules } from './design.mjs';
 import { logoFindings } from './logo.mjs';
 import { movementsOf, reducedMotionFindings } from './motion.mjs';
 
@@ -1179,9 +1178,9 @@ function* mismatches(expected, { style, width, height, through, button }, espace
   const textColor = expected.textColor?.token === 'blanc' && ['nuit', 'survol-principal'].includes(expected.backgroundColor?.token)
     ? onNuit : (expected.textColor && espace[expected.textColor.token]) ?? expected.textColor;
   const background = backgroundColor && otherBackground(style, through, backgroundColor);
-  if (background) yield { rule: 'fond', what: 'fond', found: background, expected: backgroundColor.label };
+  if (background) yield { rule: 'fond', what: componentProperties.backgroundColor.label, found: background, expected: backgroundColor.label };
   if (textColor && !sameColour(style.color, textColor)) {
-    yield { rule: 'texte', what: 'couleur du texte', found: showColour(style.color), expected: textColor.label };
+    yield { rule: 'texte', what: componentProperties.textColor.label, found: showColour(style.color), expected: textColor.label };
   }
   if (rounded) {
     const corners = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map((corner) => style[`border-${corner}-radius`]);
@@ -1189,7 +1188,7 @@ function* mismatches(expected, { style, width, height, through, button }, espace
     const token = drawnRadii(rounded.corners.map(({ px }) => `${px}px`), width, height);
     if (!drawn.every((radius, index) => near(radius, token[index]))) {
       const found = corners.every((corner) => corner === corners[0]) ? corners[0] : corners.join(' ');
-      yield { rule: 'rayon', what: 'rayon', found, expected: rounded.label };
+      yield { rule: 'rayon', what: componentProperties.rounded.label, found, expected: rounded.label };
     }
     // Each corner the radius rounds has a continuous corner (G2), but a circle that is not a button (#256).
     if (!rounded.circle || button) {
@@ -1222,21 +1221,21 @@ function* mismatches(expected, { style, width, height, through, button }, espace
     }
   }
   if (expected.height && !near(height, expected.height.px)) {
-    yield { rule: 'hauteur', what: 'hauteur', found: showPixels(height), expected: expected.height.label };
+    yield { rule: 'hauteur', what: componentProperties.height.label, found: showPixels(height), expected: expected.height.label };
   }
   if (minHeight && !near(pixelLength(style['min-height']), minHeight.px)) {
-    yield { rule: 'hauteur-min', what: 'hauteur minimale', found: style['min-height'], expected: minHeight.label };
+    yield { rule: 'hauteur-min', what: componentProperties.minHeight.label, found: style['min-height'], expected: minHeight.label };
   }
   if (size && !(near(width, size.px) && near(height, size.px))) {
-    yield { rule: 'dimensions', what: 'largeur × hauteur', found: `${showPixels(width)} × ${showPixels(height)}`, expected: `${size.label} × ${size.label}` };
+    yield { rule: 'dimensions', what: componentProperties.size.label, found: `${showPixels(width)} × ${showPixels(height)}`, expected: `${size.label} × ${size.label}` };
   }
   if (expected.width && !near(width, expected.width.px)) {
-    yield { rule: 'largeur', what: 'largeur', found: showPixels(width), expected: expected.width.label };
+    yield { rule: 'largeur', what: componentProperties.width.label, found: showPixels(width), expected: expected.width.label };
   }
   if (padding) {
     const sides = ['top', 'right', 'bottom', 'left'].map((side) => style[`padding-${side}`]);
     if (!sides.every((side, index) => near(pixelLength(side), padding.sides[index]))) {
-      yield { rule: 'marge-interne', what: 'marge intérieure', found: sides.join(' '), expected: padding.label };
+      yield { rule: 'marge-interne', what: componentProperties.padding.label, found: sides.join(' '), expected: padding.label };
     }
   }
   // A side without a style draws no border, whatever its width: Chromium computes it as 0px.
@@ -1247,15 +1246,15 @@ function* mismatches(expected, { style, width, height, through, button }, espace
   const showSides = (values) => (values.every((value) => value === values[0]) ? values[0] : values.join(' '));
   if (borderColor) {
     const painted = borders.filter(({ width }) => width > 0);
-    if (!painted.length) yield { rule: 'contour', what: 'couleur du contour', found: 'aucun contour', expected: borderColor.label };
+    if (!painted.length) yield { rule: 'contour', what: componentProperties.borderColor.label, found: 'aucun contour', expected: borderColor.label };
     else if (!painted.every(({ colour }) => sameColour(colour, borderColor))) {
       const found = showSides(borders.map(({ colour, width }) => (width > 0 ? showColour(colour) : 'aucun')));
-      yield { rule: 'contour', what: 'couleur du contour', found, expected: borderColor.label };
+      yield { rule: 'contour', what: componentProperties.borderColor.label, found, expected: borderColor.label };
     }
   }
   if (expected.borderWidth && !borders.every(({ width }, index) => near(width, expected.borderWidth.sides[index]))) {
     yield {
-      rule: 'contour-epaisseur', what: 'épaisseur du contour', found: showSides(borders.map(({ width }) => showPixels(width))), expected: expected.borderWidth.label,
+      rule: 'contour-epaisseur', what: componentProperties.borderWidth.label, found: showSides(borders.map(({ width }) => showPixels(width))), expected: expected.borderWidth.label,
     };
   }
 }
@@ -1410,15 +1409,13 @@ const isWide = (page) => (page.viewportSize()?.width ?? 0) >= wideWidth;
 // `finish()` returns the findings of the whole run, on DESIGN.md lines: the component entries no page showed,
 // the phone variants no page showed at 390 px, and the selector exceptions that matched nothing, each with
 // its selector. It also lists the entries marked prevue, and their phone variants, for information.
-export function screenCheck(header) {
-  const components = readComponents(header);
-  const exceptions = readExceptions(header).selectors;
+export function screenCheck(design) {
+  const { components, colors, nuances } = design;
+  const exceptions = design.exceptions.selectors;
   // The exceptions of every rule, and those of one rule, by the rule they name.
   const everyRule = exceptions.filter(({ rule }) => !rule);
   const oneRule = Map.groupBy(exceptions.filter(({ rule }) => rule), ({ rule }) => rule);
   const compared = components.filter((component) => !component.planned);
-  const colors = header.tokens.colors ?? {};
-  const nuances = readNuances(header);
   // The primary actions, which must stay apart from the destructive action, by the background of its entry:
   // a colour it will have once built, while it is still prevue.
   const primarySelectors = compared.filter(({ name }) => name.startsWith('button-primary')).flatMap(({ selectors }) => selectors);
@@ -1500,7 +1497,6 @@ export function screenCheck(header) {
       // an option is no longer the one in focus): it is measured once, after every reading at rest, so that each sees the
       // page as it was first shown; the exceptions of a rule of the focus exempt their elements from that rule
       // there.
-      const ofLogo = (rule) => rule.startsWith('logo-');
       const ofRule = ([rule, own]) => ({ rule, exempting: [...everyRule, ...own], decodeLogo: ofLogo(rule) });
       const ruled = [...oneRule].filter(([rule]) => !focusRules.includes(rule));
       const others = { rule: null, exempting: everyRule, decodeLogo: true };
@@ -1704,21 +1700,21 @@ export function screenCheck(header) {
     const findings = [];
     for (const component of compared.filter((entry) => !shownComponents.has(entry))) {
       findings.push({
-        rule: 'non-affichee', component: component.name, file: 'DESIGN.md', line: header.lineOf(['selecteurs', component.name]),
+        rule: 'non-affichee', component: component.name, file: 'DESIGN.md', line: design.lineOf(['selecteurs', component.name]),
         message: `fiche « ${component.name} » : ses sélecteurs ne désignent aucun élément des écrans ouverts ; à corriger, ou à marquer prevue.`,
       });
     }
     // A phone variant is shown when the selectors of its entry match at a phone's width.
     for (const { name, phone } of compared.filter((entry) => entry.phone && !shownComponents.has(entry.phone))) {
       findings.push({
-        rule: 'non-affichee', component: phone.name, file: 'DESIGN.md', line: header.lineOf(['components', phone.name]),
+        rule: 'non-affichee', component: phone.name, file: 'DESIGN.md', line: design.lineOf(['components', phone.name]),
         message: `fiche « ${phone.name} » : les sélecteurs de « ${name} » ne désignent aucun élément des écrans ouverts à ${phoneWidth} px ; à corriger, ou à retirer.`,
       });
     }
     // A hover variant is shown when an element of its entry is under the pointer.
     for (const { name, hover } of compared.filter((entry) => entry.hover && !shownComponents.has(entry.hover))) {
       findings.push({
-        rule: 'non-affichee', component: hover.name, file: 'DESIGN.md', line: header.lineOf(['components', hover.name]),
+        rule: 'non-affichee', component: hover.name, file: 'DESIGN.md', line: design.lineOf(['components', hover.name]),
         message: `fiche « ${hover.name} » : aucun élément de « ${name} » n’a été survolé sur les écrans ouverts ; à corriger, ou à retirer.`,
       });
     }

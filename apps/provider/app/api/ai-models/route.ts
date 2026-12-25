@@ -8,7 +8,7 @@ export async function POST(request: Request) {
   if (result instanceof Response) return result;
   const { form, runtime } = result;
   try {
-    const model = runtime.aiServices.registerModel(form.get('connectionId') ?? '', form);
+    const model = runtime.inference.registerModel(form.get('connectionId') ?? '', form);
     return Response.json(model, { status: 201 });
   } catch (error) {
     if (!(error instanceof runtime.AiRegistryError)) throw error;

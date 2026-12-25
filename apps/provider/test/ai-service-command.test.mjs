@@ -32,7 +32,7 @@ test('only an authenticated supplier with a valid form declares a service and re
   assert.equal((await service(declaration, { origin: providerOrigin })).status, 401);
   assert.equal((await service(declaration, { cookie, origin: 'https://untrusted.example.test' })).status, 403);
   assert.equal((await service(new URLSearchParams({ ...Object.fromEntries(declaration), csrf: 'wrong' }))).status, 403);
-  assert.equal(runtime.aiServices.services().length, 0, 'nothing is declared without the supplier');
+  assert.equal(runtime.inference.services().length, 0, 'nothing is declared without the supplier');
 
   const refused = await service(new URLSearchParams({ ...Object.fromEntries(declaration), endpoint: 'http://service-a.example.test/v1' }));
   assert.equal(refused.status, 422);
@@ -55,10 +55,10 @@ test('only an authenticated supplier with a valid form declares a service and re
   assert.ok(!JSON.stringify(connectionCreated).includes(key));
 
   assert.equal((await connection(created.id, new URLSearchParams({ csrf, label: 'clé 1', key }))).status, 422, 'a name is used once per service');
-  assert.deepEqual(runtime.aiServices.connections(created.id).map(({ label }) => label), ['clé 1']);
+  assert.deepEqual(runtime.inference.connections(created.id).map(({ label }) => label), ['clé 1']);
 
   // The endpoint of a declared service cannot be changed through the interfaces.
   const changed = await service(new URLSearchParams({ csrf, id: created.id, label: 'Service A', endpoint: 'https://autre.example.test/v1' }));
   assert.equal(changed.status, 422);
-  assert.equal(runtime.aiServices.services()[0].endpoint, 'https://service-a.example.test/v1');
+  assert.equal(runtime.inference.services()[0].endpoint, 'https://service-a.example.test/v1');
 });

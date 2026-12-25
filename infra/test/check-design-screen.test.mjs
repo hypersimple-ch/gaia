@@ -9,11 +9,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { stringify } from 'yaml';
 import { answered, answerRequests, held, kept, streamed } from '../../scripts/check-design/answers.mjs';
 import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin, logoResponse, shownApparence, shownLogo } from '../../scripts/check-design/apparences.mjs';
-import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
+import { DesignError, loadDesign } from '../../scripts/check-design/design.mjs';
 import { atRest, capturePage, inspectRenderedPage, screenCheck } from '../../scripts/check-design/page.mjs';
-import { capturesConfig, prepareCapturesDir, runTasks } from '../../scripts/check-design/runner.mjs';
+import { holdTimers } from '../../scripts/check-design/gestures.mjs';
+import { capturesConfig, notReached, prepareCapturesDir, runPlan, runTasks } from '../../scripts/check-design/plan.mjs';
 import { recordMotion } from '../../scripts/check-design/motion.mjs';
-import { captureName, holdTimers, notReached } from '../../scripts/check-design/screens.mjs';
+import { captureName } from '../../scripts/check-design/screen-meta.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 const tokens = {
@@ -47,7 +48,7 @@ function designRoot(t, header) {
 // distinction, errors, overflow, forced colours, pictograms, logo) are left out, unless `all` is set.
 async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false, width = 1366, forcedColours = false, colorScheme = 'light', ...header }) {
   const root = designRoot(t, { components, selecteurs, exceptions, ...header });
-  const check = screenCheck(readHeader(root));
+  const check = screenCheck(loadDesign(root));
   const found = [];
   for (const body of pages) {
     const page = await browser.newPage({ viewport: { width, height: 768 } });
@@ -458,7 +459,7 @@ test('an element without a background of its own shows what is behind it: silent
 // hover fill, not the fill of its entry. The action marks itself as React Aria does: a moment after the
 // pointer event, with a transition.
 test('a page is brought to rest before it is inspected: the pointer leaves the action a state clicked, unless the state keeps it there', async (t) => {
-  const check = screenCheck(readHeader(designRoot(t, { components: { piece: { backgroundColor: '{colors.nuit}' } }, selecteurs: { piece: ['.piece'] } })));
+  const check = screenCheck(loadDesign(designRoot(t, { components: { piece: { backgroundColor: '{colors.nuit}' } }, selecteurs: { piece: ['.piece'] } })));
   const clicked = async (options) => {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     t.after(() => page.close());
@@ -508,7 +509,7 @@ test('a finding of a radius given corner by corner names each corner DESIGN.md e
 test('a finding on an element gives its box in the page, scroll included', async (t) => {
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   t.after(() => page.close());
-  const check = screenCheck(readHeader(designRoot(t, { components: { piece: { height: '44px' } }, selecteurs: { piece: ['.piece'] } })));
+  const check = screenCheck(loadDesign(designRoot(t, { components: { piece: { height: '44px' } }, selecteurs: { piece: ['.piece'] } })));
   await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>
     <div style="height: 2000px"></div>
     <div class="piece" style="margin-left: 40px; width: 300px; height: 30px">Texte</div>
@@ -853,7 +854,7 @@ test('a malformed exception and an exception selector Chromium cannot read stop 
 });
 
 const unreadable = (t, header) => assert.rejects(async () => {
-  const check = screenCheck(readHeader(designRoot(t, header)));
+  const check = screenCheck(loadDesign(designRoot(t, header)));
   const page = await browser.newPage();
   t.after(() => page.close());
   await page.setContent('<div class="piece">Texte</div>');
@@ -1627,7 +1628,7 @@ test('distinction-desactive: the clearest change counts, a disabled checkbox is 
   <label class="case" data-disabled><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox" disabled></span>
     <span class="boite" style="display: inline-block; width: 18px; height: 18px; border: 1px solid #E2E7ED"></span> Pâle</label>`);
   const before = await page.content();
-  const check = screenCheck(readHeader(designRoot(t, {})));
+  const check = screenCheck(loadDesign(designRoot(t, {})));
   const findings = (await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'distinction-desactive');
   assert.deepEqual(findings.map(({ element }) => element), ['label.case « Pâle »']);
   assert.equal(await page.content(), before);
@@ -1713,7 +1714,7 @@ test('contraste-focus: a control that takes no focus, a hidden, disabled or exem
     <button class="google">Google</button>
     <input aria-label="Nom" autofocus>`);
   await page.click('input');
-  const check = screenCheck(readHeader(designRoot(t, { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] })));
+  const check = screenCheck(loadDesign(designRoot(t, { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] })));
   const findings = (await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'contraste-focus');
   assert.deepEqual(findings, []);
   assert.equal(await page.evaluate(() => document.activeElement.localName), 'input');
@@ -1745,7 +1746,7 @@ test('contraste-focus: a control that takes the focus back when it loses it is s
     retenu.addEventListener('focusout', (event) => { if (!event.relatedTarget) queueMicrotask(() => retenu.focus()); });
     retenu.focus();
   </script>`);
-  const check = screenCheck(readHeader(designRoot(t, {})));
+  const check = screenCheck(loadDesign(designRoot(t, {})));
   assert.deepEqual((await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'contraste-focus'), []);
 });
 
@@ -1766,7 +1767,7 @@ test('contraste-focus: a link a modal box moves the focus to when Tab is pressed
   </script>`);
   // A click: from then on, the browser shows no ring around what a script gives the focus to.
   await page.locator('.ouvrir').click();
-  const check = screenCheck(readHeader(designRoot(t, {})));
+  const check = screenCheck(loadDesign(designRoot(t, {})));
   assert.deepEqual((await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'contraste-focus'), []);
 });
 
@@ -2068,7 +2069,7 @@ test('survol: a -survol entry in selecteurs, without the entry it varies, or var
 
 // A page whose control is held under the pointer, as a state that keeps it there (`survol`), inspected.
 async function heldUnder(t, header, body, selector) {
-  const check = screenCheck(readHeader(designRoot(t, header)));
+  const check = screenCheck(loadDesign(designRoot(t, header)));
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   t.after(() => page.close());
   await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${body}`);
@@ -2149,7 +2150,7 @@ test('survol: an exception of DESIGN.md that names a hover silences its rule on 
 
 test('survol: a state the pointer holds is not hovered, nor is a control something covers', async (t) => {
   const root = designRoot(t, { components: {}, selecteurs: {} });
-  const check = screenCheck(readHeader(root));
+  const check = screenCheck(loadDesign(root));
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   t.after(() => page.close());
   await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${hovered()}`);
@@ -2538,7 +2539,7 @@ test('pictogramme-taille: the page is left as it was', async (t) => {
   t.after(() => page.close());
   await page.setContent(`<!doctype html>${encadre({ icon: 'color: #D4574E', text: 'Impossible d’actualiser les crédits. Les dernières données disponibles sont affichées.' })}${encadre({ icon: '' })}`);
   const before = await page.content();
-  await screenCheck(readHeader(designRoot(t, { components: {}, selecteurs: {} }))).inspect(page, gaiaParDefaut);
+  await screenCheck(loadDesign(designRoot(t, { components: {}, selecteurs: {} }))).inspect(page, gaiaParDefaut);
   assert.equal(await page.content(), before);
 });
 
@@ -2601,7 +2602,7 @@ async function pixelsOf(t, file, hex, { from = 0 } = {}) {
 
 // A screen 844 px tall at 390 px, captured at two image pixels per page pixel: a page exactly as tall fits it.
 test('couleurs-forcees: a page taller than the screen is captured and inspected under forced colours, before and after its capture, as one that fits', async (t) => {
-  const check = screenCheck(readHeader(designRoot(t, { components: {}, selecteurs: {} })));
+  const check = screenCheck(loadDesign(designRoot(t, { components: {}, selecteurs: {} })));
   const folder = mkdtempSync(join(tmpdir(), 'gaia check-design-screen-capture-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   for (const [height, shown] of [[844, 844], [2000, 2000]]) {
@@ -2618,7 +2619,7 @@ test('couleurs-forcees: a page taller than the screen is captured and inspected 
 });
 
 test('couleurs-forcees: a page not under forced colours in their pass, or under them in another, stops the inspection', async (t) => {
-  const check = screenCheck(readHeader(designRoot(t, { components: {}, selecteurs: {} })));
+  const check = screenCheck(loadDesign(designRoot(t, { components: {}, selecteurs: {} })));
   const off = await nuitPage(t, 600, { forcedColours: false });
   await assert.rejects(check.inspect(off, gaiaParDefaut, { forcedColours: true }), /^Error: la page n’est pas en couleurs forcées, alors que ce passage l’est ; /);
   const on = await nuitPage(t, 600);
@@ -2803,7 +2804,7 @@ test('logo-contraste: a logo shown through a mask is measured at the colour of t
 });
 
 test('logo-contraste: a logo whose pixels the browser refuses to read stops the inspection', async (t) => {
-  const check = screenCheck(readHeader(designRoot(t, { components: {}, selecteurs: {} })));
+  const check = screenCheck(loadDesign(designRoot(t, { components: {}, selecteurs: {} })));
   const page = await browser.newPage();
   t.after(() => page.close());
   // Served with the right to read it given to another origin only.
@@ -2833,7 +2834,7 @@ test('runTasks with concurrency > 1 produces identical findings in identical ord
       { selecteur: '.inutilisee', raison: 'Jamais présente.' },
     ],
   });
-  const header = readHeader(root);
+  const header = loadDesign(root);
   const pages = [
     { label: 'écran a, repos, Gaia par défaut, 1366 px', width: 1366, delayMs: 80, body: '<div class="carte" style="background: #D4574E">A</div><button class="exempt">Ignoré</button>' },
     { label: 'écran b, repos, Gaia par défaut, 390 px', width: 390, delayMs: 10, body: '<div class="carte" style="background: #FFFFFF">B</div><button>Sans fiche</button>' },
@@ -2989,7 +2990,7 @@ test('--captures=<dir> writes PNGs only into <dir> and leaves the default captur
     components: { carte: { backgroundColor: '{colors.blanc}' } },
     selecteurs: { carte: ['.carte'] },
   });
-  const header = readHeader(root);
+  const header = loadDesign(root);
   const dirs = mkdtempSync(join(tmpdir(), 'gaia-captures-dir-'));
   t.after(() => rmSync(dirs, { recursive: true, force: true }));
   const defaultDir = join(dirs, 'default');
@@ -3034,7 +3035,7 @@ test('--no-captures writes no PNGs, preserves the default captures directory, an
       absent: ['.absent'],
     },
   });
-  const header = readHeader(root);
+  const header = loadDesign(root);
   const dirs = mkdtempSync(join(tmpdir(), 'gaia-no-captures-'));
   t.after(() => rmSync(dirs, { recursive: true, force: true }));
   const defaultDir = join(dirs, 'default');
@@ -3167,7 +3168,7 @@ test('under reduced motion, an element that moves or changes size is reported; a
 
 test('under reduced motion, a transition the page ran since it opened is reported, even once ended', async (t) => {
   const root = designRoot(t, {});
-  const check = screenCheck(readHeader(root));
+  const check = screenCheck(loadDesign(root));
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   t.after(() => page.close());
   await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
@@ -3188,10 +3189,35 @@ test('under reduced motion, a transition the page ran since it opened is reporte
 
 test('a page of the pass under forced colours that does not ask for reduced motion stops its inspection', async (t) => {
   const root = designRoot(t, {});
-  const check = screenCheck(readHeader(root));
+  const check = screenCheck(loadDesign(root));
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   t.after(() => page.close());
   await page.emulateMedia({ forcedColors: 'active' });
   await page.setContent('<!doctype html><p>Texte</p>');
   await assert.rejects(check.inspect(page, gaiaParDefaut, { forcedColours: true }), /pas en mouvement réduit/);
+});
+
+test('runPlan returns undefined without calling check.finish when the disposable run fails', async () => {
+  let finished = false;
+  const plan = {
+    selection: { needsTenant: false, needsConsole: true, filtered: false, appPasses: [], consolePasses: [] },
+    shard: { first: true, passes: [] },
+    concurrency: 1,
+    appPlan: [],
+    consolePlan: [],
+    captures: { enabled: false, dir: null },
+  };
+  const result = await runPlan(plan, {
+    withTenant: async () => undefined,
+    withRun: async () => undefined,
+    launchBrowser: async () => { throw Error('should not be called'); },
+    prepareEspace: async () => { throw Error('should not be called'); },
+    startConsoles: async () => { throw Error('should not be called'); },
+    setApparence: async () => { throw Error('should not be called'); },
+    inspectScreen: async () => { throw Error('should not be called'); },
+    check: { finish: () => { finished = true; return { findings: [], planned: [] }; } },
+    prepareDir: () => {},
+  });
+  assert.equal(result, undefined);
+  assert.equal(finished, false);
 });

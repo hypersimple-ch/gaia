@@ -11,7 +11,7 @@
 // the console is also shown on a large screen (`grandEcran`, see screens.mjs).
 import { answered, held, kept } from './answers.mjs';
 import * as fournisseur from './console.mjs';
-import { dialogLeft, folded, openDrawer } from './screens.mjs';
+import { dialogLeft, folded, openDrawer } from './gestures.mjs';
 
 // Who a console screen can be shown to, signed in.
 export const consoleSessions = ['fournisseur'];

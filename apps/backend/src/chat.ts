@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { Kysely } from 'kysely';
 import {
   type AnswerTrace,
@@ -10,23 +9,16 @@ import {
 } from './chat-store.js';
 import {
   type CondensationCheckpoint,
-  type ConversationMessage,
   finalizePromptWithSummary,
   inheritCondensationCheckpoint,
-  planConversationContext,
-  type PlanConversationContextResult,
   type PromptMessage,
   resolveContextBudget,
   runIncrementalCondensation,
 } from './conversation-context.js';
 import type { CreditsStore } from './credits.js';
 import {
-  InferenceError,
-  type InferenceRoute,
+  type AdmittedChatTurn,
   type InferenceStore,
-  type InferenceUsage,
-  type ModelTrace,
-  type ResolvedRoute,
   routeTrace,
   type StepAttempt,
   type StepSettlement,
@@ -182,95 +174,6 @@ function createKeyedMap<V>() {
   };
 }
 
-export type StepLanguageModelBinding = {
-  name: string;
-  userId: string;
-  usage: InferenceUsage;
-  routeId: string;
-  initialFallback?: boolean;
-  stepAbortSignal: AbortSignal;
-  blockAfterAnySettlement?: boolean;
-  onAttempt: (attempt: StepAttempt) => void | Promise<void>;
-  onDisable: () => void;
-  onSettled: (settlement: StepSettlement) => void;
-  recordSettlement: (settled: Promise<StepSettlement>) => void;
-  setLastError: (error: InferenceError) => void;
-  setAttempted?: () => void;
-};
-
-/**
- * Build a step-backed OpenAI-compatible language model bound to `inference.executeStep`.
- * Enforces post-settlement step blocking and propagates `InferenceError` (including
- * `credits_exhausted`) when a subsequent step is prevented from running.
- */
-export function createStepLanguageModel(inference: InferenceStore, binding: StepLanguageModelBinding) {
-  let blocked = false;
-  let blockedError: InferenceError | undefined;
-  return createOpenAICompatible({
-    name: binding.name,
-    baseURL: 'https://inference.invalid/v1',
-    includeUsage: true,
-    transformRequestBody: (body) => ({ ...body, temperature: 0, seed: 42 }),
-    fetch: async (_input, init) => {
-      if (blocked) {
-        if (blockedError) {
-          binding.setLastError(blockedError);
-          throw blockedError;
-        }
-        throw new Error('Inference is not authorized for another attempt');
-      }
-      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      const signal = init?.signal ? AbortSignal.any([binding.stepAbortSignal, init.signal]) : binding.stepAbortSignal;
-      binding.setAttempted?.();
-      try {
-        const execution = await inference.executeStep({
-          userId: binding.userId,
-          usage: binding.usage,
-          routeId: binding.routeId,
-          ...(binding.initialFallback !== undefined ? { initialFallback: binding.initialFallback } : {}),
-          body,
-          buildBody: (resolved) => ({
-            ...body,
-            model: resolved.model,
-            max_tokens: resolveContextBudget(resolved).maxOutputTokens,
-          }),
-          signal,
-          onAttempt: binding.onAttempt,
-          onDisable: binding.onDisable,
-          onSettled: (settlement) => {
-            if (
-              binding.blockAfterAnySettlement ||
-              settlement.technicalFailure ||
-              settlement.substituted ||
-              settlement.exhausted ||
-              settlement.aborted
-            ) {
-              blocked = true;
-              if (settlement.exhausted) {
-                blockedError = new InferenceError('Crédits IA épuisés.', 'credits_exhausted');
-              } else if (settlement.substituted) {
-                blockedError = new InferenceError('Le service IA a retourné un modèle non approuvé.', 'model_substituted');
-              } else if (settlement.connectionDisabled) {
-                blockedError = new InferenceError('Cette connexion d’inférence est désactivée.', 'connection_disabled');
-              }
-            }
-            binding.onSettled(settlement);
-          },
-        });
-        binding.recordSettlement(execution.settled);
-        return execution.response;
-      } catch (error) {
-        blocked = true;
-        if (error instanceof InferenceError) {
-          blockedError = error;
-          binding.setLastError(error);
-        }
-        throw error;
-      }
-    },
-  }).chatModel('configured-at-runtime');
-}
-
 export function privateChat(
   database: Kysely<TenantDatabase>,
   databaseUrl: string,
@@ -422,8 +325,9 @@ export function privateChat(
   }
 
   async function resetPreferredModel(conversationId: string) {
+    const defaultModel = (await inference.chatModels()).models.find((m) => m.default);
     await store.updateConversation(conversationId, {
-      preferredModel: (await inference.selectChatRoute())?.id ?? '',
+      preferredModel: defaultModel?.id ?? '',
     });
   }
 
@@ -441,17 +345,7 @@ export function privateChat(
     });
   }
 
-  type PlannedAdmission = Extract<PlanConversationContextResult, { ok: true }>;
-  type Admission = {
-    primary: InferenceRoute | undefined;
-    knownPreference: { id: string; routeId: string } | undefined;
-    route: InferenceRoute;
-    resolved: ResolvedRoute;
-    auxiliary: InferenceRoute | undefined;
-    resolvedAuxiliary: ResolvedRoute | undefined;
-    plan: PlannedAdmission;
-    history: AdapterMessage[];
-  };
+  type Admission = AdmittedChatTurn & { history: AdapterMessage[] };
 
   async function admitTurn(
     userId: string,
@@ -463,114 +357,21 @@ export function privateChat(
     | { ok: true; admission: Admission }
     | { ok: false; status: 'limited' | 'unavailable' | 'context_incompatible'; resetPreference: boolean }
   > {
-    const step = await credits.startStep(userId);
-    if (!step) return { ok: false, status: 'limited', resetPreference: false };
-    const selectedRoute = await inference.selectChatRoute(requestedModel);
-    const knownPreference = selectedRoute
-      ? { id: selectedRoute.id, routeId: selectedRoute.id }
-      : await inference.knownPreference(requestedModel);
     const history = messages.filter((m) => m.isVisible);
-    const contextHistory: ConversationMessage[] = history.map((message) => ({
-      id: message.id,
-      role: message.role as 'user' | 'assistant',
-      text: message.text,
-    }));
-    const condensationRoute = await inference.selectCondensationRoute();
-    const condensationLimits = condensationRoute
-      ? { contextWindow: condensationRoute.contextWindow, maxOutputTokens: condensationRoute.maxOutputTokens }
-      : undefined;
-
-    type CandidateEval =
-      | { kind: 'ok'; resolved: ResolvedRoute; resolvedAuxiliary: ResolvedRoute | undefined; plan: PlannedAdmission }
-      | { kind: 'unavailable' }
-      | { kind: 'context_incompatible' };
-
-    const evaluateCandidate = async (candidate: InferenceRoute): Promise<CandidateEval> => {
-      let resolved: ResolvedRoute;
-      try {
-        resolved = await inference.resolve(candidate.id);
-      } catch (error) {
-        if (error instanceof InferenceError && (error.kind === 'connection_disabled' || error.kind === 'not_found')) {
-          return { kind: 'unavailable' };
-        }
-        throw error;
-      }
-      const plan = planConversationContext({
-        systemInstructions: GENERALIST_INSTRUCTIONS,
-        currentRequest: content,
-        checkpoint: sourceCheckpoint,
-        history: contextHistory,
-        chatLimits: { contextWindow: resolved.contextWindow, maxOutputTokens: resolved.maxOutputTokens },
-        condensationLimits,
-      });
-      if (!plan.ok) return { kind: 'context_incompatible' };
-      let resolvedAuxiliary: ResolvedRoute | undefined;
-      if (plan.condensation.needed && condensationRoute) {
-        try {
-          resolvedAuxiliary = await inference.resolve(condensationRoute.id);
-        } catch (error) {
-          if (error instanceof InferenceError && (error.kind === 'connection_disabled' || error.kind === 'not_found')) {
-            return { kind: 'unavailable' };
-          }
-          throw error;
-        }
-      }
-      return { kind: 'ok', resolved, resolvedAuxiliary, plan };
-    };
-
-    let sawContextIncompatible = false;
-    if (selectedRoute) {
-      const result = await evaluateCandidate(selectedRoute);
-      if (result.kind === 'ok') {
-        return {
-          ok: true,
-          admission: {
-            primary: selectedRoute,
-            knownPreference,
-            route: selectedRoute,
-            resolved: result.resolved,
-            auxiliary: result.plan.condensation.needed ? condensationRoute : undefined,
-            resolvedAuxiliary: result.resolvedAuxiliary,
-            plan: result.plan,
-            history,
-          },
-        };
-      }
-      if (result.kind === 'unavailable') return { ok: false, status: 'unavailable', resetPreference: false };
-      sawContextIncompatible = true;
-    }
-
-    const excludeId = selectedRoute?.id ?? knownPreference?.routeId;
-    if (excludeId && (sawContextIncompatible || knownPreference)) {
-      const candidates = await inference.fallbackRoutes(excludeId);
-      for (const candidate of candidates) {
-        const result = await evaluateCandidate(candidate);
-        if (result.kind === 'unavailable') continue;
-        if (result.kind === 'context_incompatible') {
-          sawContextIncompatible = true;
-          continue;
-        }
-        return {
-          ok: true,
-          admission: {
-            primary: undefined,
-            knownPreference,
-            route: candidate,
-            resolved: result.resolved,
-            auxiliary: result.plan.condensation.needed ? condensationRoute : undefined,
-            resolvedAuxiliary: result.resolvedAuxiliary,
-            plan: result.plan,
-            history,
-          },
-        };
-      }
-    }
-
-    return {
-      ok: false,
-      status: sawContextIncompatible ? 'context_incompatible' : 'unavailable',
-      resetPreference: true,
-    };
+    const result = await inference.admitChatTurn({
+      userId,
+      requestedModel,
+      systemInstructions: GENERALIST_INSTRUCTIONS,
+      currentRequest: content,
+      history: history.map((message) => ({
+        id: message.id,
+        role: message.role as 'user' | 'assistant',
+        text: message.text,
+      })),
+      checkpoint: sourceCheckpoint,
+    });
+    if (!result.ok) return result;
+    return { ok: true, admission: { ...result.admission, history } };
   }
 
   async function startRun(params: {
@@ -589,9 +390,7 @@ export function privateChat(
       primary,
       knownPreference,
       route: approvedRoute,
-      resolved: approvedResolved,
       auxiliary,
-      resolvedAuxiliary,
       plan,
       history,
     } = admission;
@@ -599,7 +398,7 @@ export function privateChat(
     const abort = new AbortController();
     const storedVariant = await store.getVariant(variantId);
     const unattachedContexts = storedVariant?.unattachedContexts ?? [];
-    const initialTrace = routeTrace(approvedResolved);
+    const initialTrace = routeTrace(approvedRoute);
     const run: Run = {
       userId,
       limited: false,
@@ -646,11 +445,7 @@ export function privateChat(
     const outcome: { reason: Status; technicalFailure: boolean } = { reason: 'error', technicalFailure: false };
     const originalIds = new Set(run.messages.map((message) => message.id));
     let inputPersisted = false;
-    let attempted = false;
     let activeAttempt: StepAttempt | undefined;
-    const stepSettlements: Promise<StepSettlement>[] = [];
-    let lastSettlement: StepSettlement | undefined;
-    let lastError: InferenceError | undefined;
     let assembledPrompt: PromptMessage[] = plan.prompt;
 
     const unsubscribe = currentSession.subscribe((event) => {
@@ -710,7 +505,7 @@ export function privateChat(
 
     run.done = (async () => {
       try {
-        if (plan.condensation.needed && auxiliary && resolvedAuxiliary) {
+        if (plan.condensation.needed && auxiliary) {
           const preCheck = await credits.startStep(userId);
           if (!preCheck) {
             outcome.reason = 'limited';
@@ -720,30 +515,20 @@ export function privateChat(
             outcome.reason = 'stopped';
             return;
           }
-          let auxAttempt: StepAttempt | undefined;
-          let auxSettledPromise: Promise<StepSettlement> | undefined;
-          let auxError: InferenceError | undefined;
-          const condensationModel = createStepLanguageModel(inference, {
+          const condensationHandle = inference.createStepModel({
             name: 'gaia-condensation',
             userId,
             usage: 'condensation',
             routeId: auxiliary.id,
-            stepAbortSignal: abort.signal,
+            signal: abort.signal,
             blockAfterAnySettlement: true,
             onAttempt: (attempt) => {
-              auxAttempt = attempt;
               run.cycleId = attempt.cycleId;
             },
             onDisable: () => run.stop(),
             onSettled: (settlement) => {
               run.cycleId = undefined;
               handleCreditExhaustion(run, settlement);
-            },
-            recordSettlement: (settled) => {
-              auxSettledPromise = settled;
-            },
-            setLastError: (error) => {
-              auxError = error;
             },
           });
 
@@ -752,13 +537,13 @@ export function privateChat(
             const evictedIds = new Set(plan.condensation.newlyEvictedMessages.map((message) => message.id));
             const newlyEvictedDbMessages = history.filter((message) => evictedIds.has(message.id)).map((m) => m.raw);
             const result = await runIncrementalCondensation({
-              model: [{ model: condensationModel, maxRetries: 0 }],
+              model: [{ model: condensationHandle.model, maxRetries: 0 }],
               previousSummary: plan.condensation.previousSummary,
               newlyEvictedMessages: newlyEvictedDbMessages,
               nextCondensedThroughMessageId: plan.condensation.nextCondensedThroughMessageId,
               abortSignal: abort.signal,
             });
-            if (auxSettledPromise) auxSettlement = await auxSettledPromise;
+            auxSettlement = (await condensationHandle.waitForSettlements()).at(-1);
             if (
               auxSettlement?.substituted ||
               auxSettlement?.technicalFailure ||
@@ -776,8 +561,9 @@ export function privateChat(
               outcome.reason = 'error';
               return;
             }
-            const auxTrace = auxSettlement?.trace ?? auxAttempt!.trace;
-            run.context = { id: auxAttempt!.eventId, summary: result.summary, model: auxTrace };
+            const auxAttempt = condensationHandle.activeAttempt!;
+            const auxTrace = auxSettlement?.trace ?? auxAttempt.trace;
+            run.context = { id: auxAttempt.eventId, summary: result.summary, model: auxTrace };
             // Completed auxiliary results are user-visible even if there is
             // no conversational answer. Never reuse these artifacts as memory.
             run.unattachedContexts = [...run.unattachedContexts, run.context];
@@ -795,8 +581,8 @@ export function privateChat(
               summary: result.summary,
               recentMessages: plan.condensation.recentMessages,
               chatLimits: {
-                contextWindow: approvedResolved.contextWindow,
-                maxOutputTokens: approvedResolved.maxOutputTokens,
+                contextWindow: approvedRoute.contextWindow,
+                maxOutputTokens: approvedRoute.maxOutputTokens,
               },
             });
             if (!finalized.ok) {
@@ -810,9 +596,10 @@ export function privateChat(
               return;
             }
           } catch (error) {
-            if (auxSettledPromise && !auxSettlement) {
-              auxSettlement = await auxSettledPromise.catch(() => undefined);
+            if (!auxSettlement) {
+              auxSettlement = (await condensationHandle.waitForSettlements().catch(() => [])).at(-1);
             }
+            const auxError = condensationHandle.lastError;
             if (auxError?.kind === 'credits_exhausted' || auxSettlement?.exhausted) {
               outcome.reason = 'limited';
               return;
@@ -847,13 +634,13 @@ export function privateChat(
           return;
         }
 
-        const inferenceBinding: StepLanguageModelBinding = {
+        const stepHandle = inference.createStepModel({
           name: 'gaia-inference',
           userId,
           usage: 'chat',
           routeId: approvedRoute.id,
           initialFallback: !primary,
-          stepAbortSignal: abort.signal,
+          signal: abort.signal,
           onAttempt: async (attempt) => {
             activeAttempt = attempt;
             run.cycleId = attempt.cycleId;
@@ -865,20 +652,10 @@ export function privateChat(
           },
           onDisable: () => run.stop(),
           onSettled: (settlement) => {
-            lastSettlement = settlement;
             run.cycleId = undefined;
             handleCreditExhaustion(run, settlement);
           },
-          recordSettlement: (promise) => {
-            stepSettlements.push(promise);
-          },
-          setLastError: (error) => {
-            lastError = error;
-          },
-          setAttempted: () => {
-            attempted = true;
-          },
-        };
+        });
 
         try {
           await currentSession.sendMessage(content, {
@@ -886,8 +663,8 @@ export function privateChat(
             userId,
             originalIds,
             assembledPrompt,
-            maxOutputTokens: resolveContextBudget(approvedResolved).maxOutputTokens,
-            createLanguageModel: () => createStepLanguageModel(inference, inferenceBinding),
+            maxOutputTokens: resolveContextBudget(approvedRoute).maxOutputTokens,
+            createLanguageModel: () => stepHandle.model,
             onInputPersisted: () => {
               inputPersisted = true;
             },
@@ -896,10 +673,10 @@ export function privateChat(
           if (!run.stopRequested) outcome.reason = 'error';
         }
 
-        if (stepSettlements.length) {
-          const settlements = await Promise.all(stepSettlements);
-          lastSettlement = settlements.at(-1);
-        }
+        const settlements = await stepHandle.waitForSettlements();
+        const lastSettlement = settlements.at(-1) ?? stepHandle.lastSettlement;
+        const lastError = stepHandle.lastError;
+        const attempted = stepHandle.attempted;
 
         if (lastError?.kind === 'unavailable' || lastError?.kind === 'context_incompatible') {
           if (run.stopRequested) {
