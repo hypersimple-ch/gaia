@@ -228,8 +228,8 @@ export function toldByText(survey) {
   return new Set(survey.controls.filter(({ marks }) => !clearestOf(nodes, marks)).map(({ label }) => label));
 }
 
-// The rules of the focus indicator, measured on their own, after every reading of a page at rest.
-export const focusRules = ['contraste-focus', 'focus-coupe', 'focus-navigateur'];
+// The rules of the focus indicator, derived from ruleRegistry in design.mjs.
+export { focusRules } from './design.mjs';
 
 // Where a ring is cut, as a finding says it.
 const sideNames = { gauche: 'à gauche', droite: 'à droite', haut: 'en haut', bas: 'en bas' };

@@ -13,7 +13,7 @@ import { answerRequests } from './check-design/answers.mjs';
 import { apparences, gaiaParDefaut } from './check-design/apparences.mjs';
 import { conversationId } from './check-design/chat.mjs';
 import { googleLoginBrokerOrigin, isolatedContext, prepareEspace, setApparence } from './check-design/espace.mjs';
-import { viewports } from './check-design/screens.mjs';
+import { viewports } from './check-design/screen-meta.mjs';
 import { withDisposableTenant } from './disposable-tenant.mjs';
 import { launchPreviewBrowser, opensPreviewWindow } from './preview-browser.mjs';
 import { demoChat } from './preview-fixtures/demo-chat.mjs';

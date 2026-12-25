@@ -10,7 +10,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { formatList, readList } from '../../scripts/check-design/ratchet.mjs';
+import { consoleScreens } from '../../scripts/check-design/console-screens.mjs';
+import { formatList, readList, runRatchet } from '../../scripts/check-design/ratchet.mjs';
+import { screens } from '../../scripts/check-design/screens.mjs';
 
 const command = fileURLToPath(new URL('../../scripts/check-design-ratchet.mjs', import.meta.url));
 const listFile = 'design-ecarts-connus.json';
@@ -33,37 +35,61 @@ const onScreen = (fields) => ({
 // A list of known findings, as the repository keeps it.
 const listOf = ({ code = [], screen = [] } = {}) => JSON.stringify({ 'check:design': code, 'check:design:screen': screen });
 
-// Runs the ratchet on a disposable checkout that holds the list of the branch (`list`) and its DESIGN.md
-// (`design`), with the findings of each check it is given (`code`, `screen`), the part of the rendered check
-// they come from (`shard`) and the folder of the base branch (`base`: its list and its DESIGN.md). Returns
-// its exit status, the summary it wrote for the CI task, and the list as it left it.
+// Runs the ratchet in-process via runRatchet() on a disposable checkout that holds the list of the branch
+// (`list`) and its DESIGN.md (`design`), with the findings of each check it is given (`code`, `screen`), the
+// part of the rendered check they come from (`shard`) and the folder of the base branch (`base`). Returns
+// the exit status, Markdown summary, stderr-equivalent error, and the list as it left it.
 function ratchet(t, { list, design, code, screen, shard, base, prune = false, options: more = [], env = {} }) {
   const root = folder(t);
   if (list !== undefined) writeFileSync(join(root, listFile), list);
   if (design !== undefined) writeFileSync(join(root, 'DESIGN.md'), design);
-  const options = [];
+  let codeFile, screenFile, baseFolder, inherit = false;
+  const ecran = [];
   for (const [name, findings] of Object.entries({ code, screen })) {
     if (findings === undefined) continue;
-    writeFileSync(join(root, `${name}.json`), JSON.stringify(findings));
-    options.push(`--${name}=${join(root, `${name}.json`)}`);
+    const file = join(root, `${name}.json`);
+    writeFileSync(file, JSON.stringify(findings));
+    if (name === 'code') codeFile = file;
+    else screenFile = file;
   }
-  if (shard) options.push(`--shard=${shard}`);
   if (base) {
-    const folderOfBase = folder(t);
-    if (base.list !== undefined) writeFileSync(join(folderOfBase, listFile), base.list);
-    if (base.design !== undefined) writeFileSync(join(folderOfBase, 'DESIGN.md'), base.design);
-    options.push(`--base=${folderOfBase}`);
+    baseFolder = folder(t);
+    if (base.list !== undefined) writeFileSync(join(baseFolder, listFile), base.list);
+    if (base.design !== undefined) writeFileSync(join(baseFolder, 'DESIGN.md'), base.design);
   }
-  if (prune) options.push('--prune');
-  const summaryFile = join(root, 'resume.md');
-  const { GITHUB_ACTIONS: _, GITHUB_STEP_SUMMARY: __, ...inherited } = process.env;
-  const result = spawnSync(process.execPath, [command, ...options, ...more, root],
-    { encoding: 'utf8', env: { ...inherited, GITHUB_STEP_SUMMARY: summaryFile, ...env } });
-  let summary = '';
-  try { summary = readFileSync(summaryFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  for (const flag of more) {
+    if (flag === '--inherit') inherit = true;
+    else if (flag === '--code=') codeFile = '';
+    else if (flag === '--screen=') screenFile = '';
+    else if (flag === '--base=') baseFolder = '';
+    else if (flag.startsWith('--ecran=')) ecran.push(flag.slice('--ecran='.length));
+    else {
+      // Unknown or malformed CLI flags (like bare --ecran) run through the CLI adapter.
+      const args = [
+        ...(codeFile !== undefined ? [`--code=${codeFile}`] : []),
+        ...(screenFile !== undefined ? [`--screen=${screenFile}`] : []),
+        ...(shard ? [`--shard=${shard}`] : []),
+        ...(baseFolder !== undefined ? [`--base=${baseFolder}`] : []),
+        ...(prune ? ['--prune'] : []),
+        ...more,
+        root,
+      ];
+      const result = spawnSync(process.execPath, [command, ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
+      let left;
+      try { left = readFileSync(join(root, listFile), 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      return { status: result.status, summary: result.stdout, stdout: result.stdout, stderr: result.stderr, left };
+    }
+  }
+  const result = runRatchet({
+    root, codeFile, screenFile, shard, ecran, base: baseFolder, prune, inherit, screens, consoleScreens,
+  });
   let left;
   try { left = readFileSync(join(root, listFile), 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  return { status: result.status, summary, stdout: result.stdout, stderr: result.stderr, left };
+  const stdout = env.GITHUB_ACTIONS === 'true' && result.annotation
+    ? `${result.summary}\n${result.annotation}\n`
+    : result.summary;
+  const stderr = result.error ? `Cliquet du design impossible : ${result.error}\n` : '';
+  return { status: result.exitCode, summary: result.summary, stdout, stderr, left };
 }
 
 const known = { rule: 'couleur', file: 'apps/web/app/page.tsx', value: '#123456' };
@@ -402,6 +428,21 @@ test('in GitHub Actions, a failure is also an error annotation that sends to the
   const passed = ratchet(t, { list: listOf({ code: [known] }), code: [inCode()], env });
   assert.equal(passed.status, 0, passed.stderr);
   assert.doesNotMatch(passed.stdout, /::error/);
+});
+
+test('CLI smoke: check-design-ratchet emits exit code 1, summary file, and GitHub Actions annotation', (t) => {
+  const root = folder(t);
+  writeFileSync(join(root, listFile), listOf());
+  const codeFile = join(root, 'code.json');
+  writeFileSync(codeFile, JSON.stringify([inCode()]));
+  const summaryFile = join(root, 'resume.md');
+  const result = spawnSync(process.execPath, [command, `--code=${codeFile}`, root], {
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: summaryFile },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /^::error title=Cliquet du design::.*résumé/m);
+  assert.match(readFileSync(summaryFile, 'utf8'), /1 nouvel écart/);
 });
 
 // A finding of a component entry the list already holds on another screen, and one of a kind it does not hold.

@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyExceptions, DesignError, readDesign } from './check-design/design.mjs';
+import { applyExceptions, DesignError, loadDesign } from './check-design/design.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
 import { rules } from './check-design/rules.mjs';
 import { nonBreakingSpaceRule } from './check-design/spaces.mjs';
@@ -77,9 +77,9 @@ const root = resolve(roots[0] ?? fileURLToPath(new URL('../', import.meta.url)))
 const record = ({ rule, file, line, value, message }) => ({ rule, file, line, value, message });
 
 let design;
-try { design = readDesign(root); }
+try { design = loadDesign(root); }
 catch (error) { if (error instanceof DesignError) stop(name, error.message); throw error; }
-const findings = applyExceptions(check(root, design), design.exceptions);
+const findings = applyExceptions(check(root, design), design.exceptions.files);
 // File paths are relative to the inspected root, as the pull request shows them.
 report(name, findings.map((finding) => ({ where: `${finding.file}:${finding.line}`, ...finding })), { strict, title: 'Design' });
 if (values.json) writeFileSync(values.json, `${JSON.stringify(findings.map(record), null, 2)}\n`);

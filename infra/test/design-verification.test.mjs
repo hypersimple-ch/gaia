@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { readComponents } from '../../scripts/check-design/components.mjs';
+import { parseDesign } from '../../scripts/check-design/design.mjs';
 import { classify, entryStyle, imagesOf, mockupValuesOf, verificationOf } from '../../scripts/check-design/verification.mjs';
 import { verificationPage } from '../../scripts/check-design/verification-page.mjs';
 import { cardsOf, compactPage, recommendationsFile } from '../../scripts/check-design/verification-compact.mjs';
@@ -24,7 +24,7 @@ const tokens = {
   },
   selecteurs: { 'button-primary': ['.gaia-button-primary'], tooltip: ['.gaia-tooltip'] },
 };
-const components = readComponents({ tokens });
+const components = parseDesign({ tokens }).components;
 
 const onScreen = (fields) => ({
   ecran: 'connexion', etat: 'repos', variante: null, apparence: 'Gaia par défaut', couleursForcees: false, largeur: 1366,
@@ -131,13 +131,24 @@ test('a line of disagreement shows the values of the entry, of the mockup and of
 
 test('the specimen of an entry draws its radius as the entry gives it, corner by corner in the order of CSS (#257)', () => {
   const radiusOf = (name, entries = components) => entryStyle(entries.find((entry) => entry.name === name).expected)['border-radius'];
-  const bubble = readComponents({ tokens: {
+  const bubble = parseDesign({ tokens: {
     rounded: { bulle: '28px', 'bulle-coin': '6px' },
     components: { 'user-bubble': { rounded: '{rounded.bulle} {rounded.bulle} {rounded.bulle-coin} {rounded.bulle}' } },
     selecteurs: { 'user-bubble': ['.bulle'] },
-  } });
+  } }).components;
   assert.equal(radiusOf('user-bubble', bubble), '28px 28px 6px 28px');
   assert.equal(radiusOf('button-primary'), '10px');
+});
+
+test('the specimen of an entry draws its border colour and border width from the shared property table', () => {
+  const bordered = parseDesign({ tokens: {
+    colors: { contour: '#8A92A0' },
+    components: { field: { borderColor: '{colors.contour}', borderWidth: '1px 2px' } },
+    selecteurs: { field: ['.field'] },
+  } }).components;
+  const style = entryStyle(bordered[0].expected);
+  assert.equal(style['border-color'], '#8A92A0');
+  assert.equal(style['border-width'], '1px 2px 1px 2px');
 });
 
 test('a line of a phone variant shows the values of the variant, with the selectors of its entry', () => {
