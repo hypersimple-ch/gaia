@@ -9,7 +9,8 @@
 import { anonymous, elementKind } from './ratchet.mjs';
 import { gaiaParDefaut } from './apparences.mjs';
 import { captureName, stateLabel } from './screens.mjs';
-import { isHexColour, rgbToHex } from './colours.mjs';
+import { isHexColour } from './colours.mjs';
+import { componentProperties } from './design.mjs';
 
 // The apparence whose colours the component entries name: under it, nuit is nuit.
 export const reference = gaiaParDefaut.nom;
@@ -87,29 +88,27 @@ function valuesOf(occurrences) {
 
 // --- Specimens: an element drawn as its entry says, and as the screen shows it. -----------------------------
 
-// The CSS of a component entry, as readComponents gives what it expects.
+// Derived from the shared componentProperties table in design.mjs (covers borderColor and borderWidth).
+const foundStyleByLabel = Object.fromEntries(
+  Object.values(componentProperties).flatMap((descriptor) => (descriptor.subproperties
+    ? descriptor.subproperties.map(({ label, css }) => [label, (found) => ({ [css]: found })])
+    : descriptor.foundStyle ? [[descriptor.label, descriptor.foundStyle]] : [])),
+);
+
+const mockupProperty = Object.fromEntries(
+  Object.values(componentProperties).flatMap((descriptor) => (descriptor.subproperties
+    ? descriptor.subproperties.filter(({ mockup }) => mockup).map(({ label, mockup }) => [label, mockup])
+    : descriptor.mockup ? [[descriptor.label, descriptor.mockup]] : [])),
+);
+
+// The CSS of a component entry, as parseDesign/loadDesign gives what it expects.
 export function entryStyle(expected) {
   const style = {};
-  if (expected.backgroundColor) style.background = rgbToHex(expected.backgroundColor.rgb);
-  if (expected.textColor) style.color = rgbToHex(expected.textColor.rgb);
-  if (expected.rounded) {
-    // One radius when the four corners share it, each corner in the order of CSS otherwise.
-    const corners = expected.rounded.corners.map(({ px }) => `${px}px`);
-    style['border-radius'] = new Set(corners).size === 1 ? corners[0] : corners.join(' ');
+  for (const [property, descriptor] of Object.entries(componentProperties)) {
+    if (expected[property] !== undefined && descriptor.entryStyle) {
+      Object.assign(style, descriptor.entryStyle(expected[property]));
+    }
   }
-  const { typography } = expected;
-  if (typography) {
-    if (typography.fontFamily) style['font-family'] = typography.fontFamily;
-    if (typography.fontSize !== undefined) style['font-size'] = `${typography.fontSize}px`;
-    if (typography.fontWeight !== undefined) style['font-weight'] = String(typography.fontWeight);
-    if (typography.lineHeight) style['line-height'] = `${typography.lineHeight.px}px`;
-    if (typography.letterSpacing) style['letter-spacing'] = `${typography.letterSpacing.px}px`;
-  }
-  if (expected.height) style.height = `${expected.height.px}px`;
-  if (expected.minHeight) style['min-height'] = `${expected.minHeight.px}px`;
-  if (expected.size) Object.assign(style, { width: `${expected.size.px}px`, height: `${expected.size.px}px` });
-  if (expected.width) style.width = `${expected.width.px}px`;
-  if (expected.padding) style.padding = expected.padding.sides.map((side) => `${side}px`).join(' ');
   return style;
 }
 
@@ -119,29 +118,7 @@ const drawable = (value) => typeof value === 'string' && /^[-#().,%\w\s"'/]+$/u.
 // The CSS properties a property of the rendered check sets, from the value it found.
 function foundStyle(property, found) {
   if (!drawable(found)) return null;
-  switch (property) {
-    case 'fond': {
-      // « transparent, sur #F1F4F8 » shows the surface behind.
-      const colour = [...found.matchAll(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi)].at(-1)?.[0];
-      return { background: colour ?? (found.startsWith('transparent') ? 'transparent' : found) };
-    }
-    case 'couleur du texte': return { color: found };
-    case 'rayon': return { 'border-radius': found };
-    case 'police': return { 'font-family': found };
-    case 'taille du texte': return { 'font-size': found };
-    case 'graisse': return { 'font-weight': found };
-    case 'interligne': return { 'line-height': found };
-    case 'interlettrage': return { 'letter-spacing': found };
-    case 'hauteur': return { height: found };
-    case 'hauteur minimale': return { 'min-height': found };
-    case 'largeur': return { width: found };
-    case 'largeur × hauteur': {
-      const [width, height] = found.split(' × ');
-      return height ? { width, height } : null;
-    }
-    case 'marge intérieure': return { padding: found };
-    default: return null;
-  }
+  return foundStyleByLabel[property]?.(found) ?? null;
 }
 
 // The two specimens of a line: the element as its entry draws it, and with what the screen shows in place of
@@ -161,12 +138,7 @@ function specimensOf(entry, occurrences, text) {
 
 // --- Mockups -------------------------------------------------------------------------------------------------
 
-// The value of a measured element of a mockup for a property of the rendered check.
-const mockupProperty = {
-  fond: 'background', 'couleur du texte': 'color', rayon: 'radius', police: 'fontFamily', 'taille du texte': 'fontSize',
-  graisse: 'fontWeight', interligne: 'lineHeight', interlettrage: 'letterSpacing', hauteur: 'height', 'hauteur minimale': 'minHeight',
-  largeur: 'width', 'marge intérieure': 'padding',
-};
+// The value of a measured element of a mockup for a property of the rendered check (mockupProperty is derived above).
 function mockupValue(element, property) {
   if (property === 'largeur × hauteur') return element.width && element.height ? `${element.width} × ${element.height}` : null;
   // A mockup seldom sets a minimum height: the height it draws then says what it wanted.

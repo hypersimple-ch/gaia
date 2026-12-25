@@ -3,6 +3,8 @@
 // entry of the list no longer found is to be removed. The list only ever gets shorter, but for the inherited
 // findings of the rendered check: those it already holds on another screen.
 
+import { shapeRules } from './design.mjs';
+
 // The list of known findings, at the root of a checkout: one list per check that still has known findings,
 // by the name of its command. A check whose list is gone has none left on main: it runs with --strict, which
 // fails on any finding, and the ratchet no longer judges it (#257).
@@ -100,10 +102,6 @@ export function elementKind(element) {
   return classes.some((className) => !className.startsWith('react-aria-')) ? name : element;
 }
 
-// The rules of a component's shape: its corners, its type, its size and its padding. The apparence de
-// l'espace changes colours only: a shape known under one apparence is the same under the others.
-const shapeRules = new Set(['rayon', 'angle-continu', 'typographie', 'hauteur', 'hauteur-min', 'dimensions', 'largeur', 'marge-interne']);
-
 // What an inherited finding shares with the entries it comes from: its rule, its component entry or its
 // element, and its pass; for a rule of shape, forced colours or not only. Null for a finding that has
 // neither a component entry nor an element.
@@ -141,24 +139,10 @@ export function addedEntries(lists, base) {
   return { inherited, refused: unknown.map(({ entry }) => entry) };
 }
 
-// The exceptions of a DESIGN.md header, one per exempted value of a file or per selector, each with its
-// reason: what a pull request adds to them or removes from them is shown first to whoever merges it. Read as
-// they are written, without judging them: the checks stop on a malformed one.
-function exceptionsOf(tokens) {
-  const list = Array.isArray(tokens.exceptions) ? tokens.exceptions : [];
-  return list.flatMap((entry) => {
-    if (entry === null || typeof entry !== 'object') return [{ what: JSON.stringify(entry), reason: '' }];
-    const reason = String(entry.raison ?? '').trim();
-    if (entry.selecteur !== undefined) return [{ selector: true, what: String(entry.selecteur).trim(), reason }];
-    return [entry.valeurs].flat().map((value) => ({ what: `${entry.fichier} · ${value}`, reason }));
-  });
-}
-
-// The exceptions a DESIGN.md header adds to those of another, and those it removes.
+// The exceptions a DESIGN.md specification adds to those of another, and those it removes.
 export function exceptionChanges(before, after) {
   const missingFrom = (others) => { const held = new Set(others.map(keyOf)); return (exception) => !held.has(keyOf(exception)); };
-  const [old, current] = [exceptionsOf(before), exceptionsOf(after)];
-  return { added: current.filter(missingFrom(old)), removed: old.filter(missingFrom(current)) };
+  return { added: after.filter(missingFrom(before)), removed: before.filter(missingFrom(after)) };
 }
 
 // The text of the list: one entry per line, in the order of what they read as, so that a pull request shows

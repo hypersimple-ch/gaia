@@ -24,7 +24,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { consoleScreens } from './check-design/console-screens.mjs';
-import { DesignError, readHeader } from './check-design/design.mjs';
+import { DesignError, loadExceptionEntries } from './check-design/design.mjs';
 import { addedEntries, byInheritance, checks, codeEntry, compare, exceptionChanges, formatList, inheritedFrom, labelOf, ListError, listName, passLabel, readList, screenEntry, screensOf } from './check-design/ratchet.mjs';
 import { readOptions, stop } from './check-design/report.mjs';
 import { passes, ScreenListError, screens, selectScreens, shardOf, stateLabel } from './check-design/screens.mjs';
@@ -155,7 +155,7 @@ if (values.base !== undefined) {
     summary.push('', `### Changements de ${code('DESIGN.md')} par rapport à la branche de base`, '',
       'Pour la personne qui fusionne : chaque changement de `DESIGN.md` est approuvé par un humain, les exceptions d’abord.', '');
     try {
-      const { added: more, removed } = exceptionChanges(readHeader(baseFolder).tokens, readHeader(root).tokens);
+      const { added: more, removed } = exceptionChanges(loadExceptionEntries(baseFolder), loadExceptionEntries(root));
       const listed = ({ selector, what, reason }) => `- ${selector ? 'sélecteur ' : ''}${code(what)} — ${plain(reason)}`;
       if (!more.length && !removed.length) summary.push('Exceptions : aucun changement.');
       if (more.length) summary.push(`**${count(more.length, 'exception ajoutée', 'exceptions ajoutées')}**`, '', ...more.map(listed));

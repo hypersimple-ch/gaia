@@ -13,9 +13,8 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gaiaParDefaut } from './check-design/apparences.mjs';
-import { readComponents } from './check-design/components.mjs';
 import { consoleScreens } from './check-design/console-screens.mjs';
-import { DesignError, readHeader } from './check-design/design.mjs';
+import { DesignError, loadDesign } from './check-design/design.mjs';
 import { measureMockups } from './check-design/mockups.mjs';
 import { readOptions, stop } from './check-design/report.mjs';
 import { planOf, screens } from './check-design/screens.mjs';
@@ -89,8 +88,8 @@ const commitsOf = (text) => text.split('\n').filter((line) => /^[0-9a-f]{7,}\t/.
   .map((line) => { const [hash, date, author, ...subject] = line.split('\t'); return { hash, date, author, subject: subject.join('\t') }; });
 const cached = (compute) => { const known = new Map(); return (...args) => { const key = JSON.stringify(args); if (!known.has(key)) known.set(key, compute(...args)); return known.get(key); }; };
 
-let header;
-try { header = readHeader(root); }
+let design;
+try { design = loadDesign(root); }
 catch (error) { if (error instanceof DesignError) stop(name, error.message); throw error; }
 const designLines = readFileSync(join(root, 'DESIGN.md'), 'utf8').split('\n');
 
@@ -98,7 +97,7 @@ const designLines = readFileSync(join(root, 'DESIGN.md'), 'utf8').split('\n');
 // carrying given classes of the interface, or that added or removed a value in given files; newest first.
 const history = {
   fiche: cached((entry) => {
-    const start = header.lineOf(['components', entry]);
+    const start = design.lineOf(['components', entry]);
     let end = start;
     while (end < designLines.length && /^ {3,}\S/.test(designLines[end] ?? '')) end += 1;
     return commitsOf(git('log', '-n', '5', format, '--date=short', '-s', `-L${start},${end}:DESIGN.md`));
@@ -156,8 +155,8 @@ sheetLines.forEach((line, index) => {
   while (rule > 0 && !sheetLines[rule].includes('{')) rule -= 1;
   add(value, `${sheet}:${index + 1} (${sheetLines[rule].replace('{', '').trim()})`);
 });
-const fieldColour = header.tokens.colors?.['gris-champ'];
-if (fieldColour) add(String(fieldColour), `DESIGN.md:${header.lineOf(['colors', 'gris-champ'])} (gris-champ)`);
+const fieldColour = design.colorHex('gris-champ');
+if (fieldColour) add(String(fieldColour), `DESIGN.md:${design.lineOf(['colors', 'gris-champ'])} (gris-champ)`);
 const shot = (ecran, etat, variante = null) => ({ ecran, etat, variante, apparence: gaiaParDefaut.nom, couleursForcees: false, largeur: 1366, box: null });
 const fieldBorders = {
   values: [...borders].map(([value, where]) => ({ value, where })),
@@ -172,7 +171,7 @@ try { mockups = await measureMockups(browser, root); }
 finally { await browser.close(); }
 console.log(`Maquettes : ${mockups.length} éléments mesurés dans ${new Set(mockups.map(({ file }) => file)).size} maquettes.`);
 
-const components = readComponents(header);
+const { components } = design;
 const model = verificationOf({
   screen, code, components, history, measures, fieldBorders, mockups,
   consoleScreens: new Set(consoleScreens.map(({ nom }) => nom)),

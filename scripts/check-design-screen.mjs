@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { answerRequests } from './check-design/answers.mjs';
 import { apparenceFailure, apparences, consoleFailure } from './check-design/apparences.mjs';
 import { consoleReaders, consoleScreens, consoleSessions } from './check-design/console-screens.mjs';
-import { DesignError, readHeader } from './check-design/design.mjs';
+import { DesignError, loadDesign } from './check-design/design.mjs';
 import { googleLoginBrokerOrigin, isolatedContext, prepareEspace, readers, setApparence } from './check-design/espace.mjs';
 import { recordMotion } from './check-design/motion.mjs';
 import { inspectRenderedPage, screenCheck } from './check-design/page.mjs';
@@ -146,7 +146,7 @@ try {
     noCaptures: given['no-captures'],
     defaultDir: defaultCaptures,
   });
-  check = screenCheck(readHeader(fileURLToPath(new URL('../', import.meta.url))));
+  check = screenCheck(loadDesign(fileURLToPath(new URL('../', import.meta.url))));
   plan = planOf(screens);
   consolePlan = planOf(consoleScreens, { sessions: consoleSessions });
   shard = shardOf(values.shard);

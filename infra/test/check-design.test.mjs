@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readDesign } from '../../scripts/check-design/design.mjs';
+import { loadDesign } from '../../scripts/check-design/design.mjs';
 import { readOptions } from '../../scripts/check-design/report.mjs';
 
 const command = fileURLToPath(new URL('../../scripts/check-design.mjs', import.meta.url));
@@ -859,7 +859,7 @@ test('reads a motion list in the DESIGN.md header, as @google/design.md 0.5.0 wr
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.findings, []);
   // Each movement as the check reads it: durations in milliseconds, 0 without a delay.
-  assert.deepEqual(readDesign(root).motion, [
+  assert.deepEqual(loadDesign(root).motion, [
     { name: 'changement-d-etat', duration: 100, delay: 0, timingFunction: 'ease-out' },
     { name: 'entree-de-surface', duration: 250, delay: 0, timingFunction: 'cubic-bezier(0.2, 0, 0, 1)' },
     { name: 'pas-a-pas', duration: 1200.5, delay: 50, timingFunction: 'steps(4, end)' },
