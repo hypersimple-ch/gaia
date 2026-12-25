@@ -15,8 +15,9 @@ import * as chat from '../../scripts/check-design/chat.mjs';
 import * as fournisseur from '../../scripts/check-design/console.mjs';
 import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
 import { brandingInput } from '../../packages/provisioning/src/index.js';
-import { capturesConfig, concurrencyOf, defaultConcurrency, prepareCapturesDir, RunnerOptionError, runTasks } from '../../scripts/check-design/runner.mjs';
-import { captureName, coverageOf, grandEcran, pagesLeftOut, passes, planOf, ScreenListError, screens, selectScreens, sessions, shardOf, states, unopenedPages, viewportsOf } from '../../scripts/check-design/screens.mjs';
+import { buildRunPlan, capturesConfig, concurrencyOf, coverageOf, defaultConcurrency, pagesLeftOut, planOf, prepareCapturesDir, RunnerOptionError, runPlan, runTasks, ScreenListError, selectScreens, shardOf, unopenedPages } from '../../scripts/check-design/plan.mjs';
+import { captureName, grandEcran, passes, sessions, states, viewportsOf } from '../../scripts/check-design/screen-meta.mjs';
+import { screens } from '../../scripts/check-design/screens.mjs';
 import { withDisposableRun } from '../../scripts/disposable-console.mjs';
 
 const reach = async () => {};
@@ -1043,6 +1044,51 @@ test('prepareCapturesDir cleans only the active directory when enabled and prese
 
   prepareCapturesDir(capturesConfig({ noCaptures: true, defaultDir }));
   assert.equal(existsSync(join(defaultDir, 'old-default.png')), true);
+});
+
+test('buildRunPlan validates options and screens and runPlan orchestrates adapters in-process', async () => {
+  const appScreen = screen('accueil', ['repos']);
+  const consoleScreen = screen('console-accueil', ['repos'], { session: 'fournisseur' });
+  const plan = buildRunPlan({
+    screens: [appScreen],
+    consoleScreens: [consoleScreen],
+    consoleSessions: ['fournisseur'],
+    ecran: ['console-accueil'],
+    consoleOnly: true,
+    shard: '1/1',
+    concurrency: '2',
+    noCaptures: true,
+    defaultCapturesDir: '/tmp/ignored',
+  });
+  assert.equal(plan.selection.needsTenant, false);
+  assert.equal(plan.selection.needsConsole, true);
+  assert.equal(plan.appPlan.length, 0);
+  assert.equal(plan.consolePlan.length, 1);
+
+  const calls = [];
+  const fakeRun = {
+    signal: new AbortController().signal,
+    stage: (stage) => calls.push(`stage:${stage}`),
+    onCleanup: () => {},
+  };
+  const result = await runPlan(plan, {
+    withTenant: async () => { throw new Error('tenant must not start'); },
+    withRun: async (fn) => { calls.push('withRun'); return fn(fakeRun); },
+    launchBrowser: async () => ({ close: async () => {} }),
+    prepareEspace: async () => { throw new Error('espace must not prepare'); },
+    startConsoles: async () => ({ remplie: { origin: 'https://console.invalid' }, vide: { origin: 'https://vide.invalid' } }),
+    setApparence: async () => {},
+    inspectScreen: async (_browser, _site, _check, render, pass, viewport) => {
+      calls.push(`inspect:${render.ecran}:${pass.forcedColours}:${viewport.width}`);
+      return [{ rule: 'test', ecran: render.ecran }];
+    },
+    check: { finish: () => ({ findings: [{ rule: 'coverage' }], planned: ['x'] }) },
+    prepareDir: () => calls.push('prepareDir'),
+  });
+  assert.equal(result.findings.length, 4); // 2 passes (normal + forced colours) × 2 viewports (390, 1366)
+  assert.deepEqual(result.coverage, []); // filtered run skips global DESIGN.md coverage
+  assert.ok(calls.includes('withRun'));
+  assert.ok(calls.includes('prepareDir'));
 });
 
 test('check-design-screen CLI validates --captures and --no-captures before Docker, Chromium, or touching directories', (t) => {

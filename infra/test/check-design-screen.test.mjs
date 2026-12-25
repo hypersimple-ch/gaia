@@ -11,9 +11,10 @@ import { answered, answerRequests, held, kept, streamed } from '../../scripts/ch
 import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin, logoResponse, shownApparence, shownLogo } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, loadDesign } from '../../scripts/check-design/design.mjs';
 import { atRest, capturePage, inspectRenderedPage, screenCheck } from '../../scripts/check-design/page.mjs';
-import { capturesConfig, prepareCapturesDir, runTasks } from '../../scripts/check-design/runner.mjs';
+import { holdTimers } from '../../scripts/check-design/gestures.mjs';
+import { capturesConfig, notReached, prepareCapturesDir, runTasks } from '../../scripts/check-design/plan.mjs';
 import { recordMotion } from '../../scripts/check-design/motion.mjs';
-import { captureName, holdTimers, notReached } from '../../scripts/check-design/screens.mjs';
+import { captureName } from '../../scripts/check-design/screen-meta.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 const tokens = {

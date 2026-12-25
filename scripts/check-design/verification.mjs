@@ -8,7 +8,7 @@
 // gathers what it needs and hands it over, so that a sample run can be checked without them.
 import { anonymous, elementKind } from './ratchet.mjs';
 import { gaiaParDefaut } from './apparences.mjs';
-import { captureName, stateLabel } from './screens.mjs';
+import { captureName, stateLabel } from './screen-meta.mjs';
 import { isHexColour } from './colours.mjs';
 import { componentProperties } from './design.mjs';
 

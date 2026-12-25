@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { shardOf } from '../../scripts/check-design/screens.mjs';
+import { shardOf } from '../../scripts/check-design/plan.mjs';
 import { compareDrift, expectedDrift, plantDrift } from './design-drift.mjs';
 import { disposableCheckout, docker, lines, previewImages, projects, start, stop, temporaryRoot } from './preview-harness.mjs';
 
