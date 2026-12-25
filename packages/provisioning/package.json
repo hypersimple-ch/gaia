@@ -38,6 +38,10 @@
     "./google-tools": {
       "types": "./src/google-tools.d.ts",
       "default": "./src/google-tools.js"
+    },
+    "./inference": {
+      "types": "./src/inference.d.ts",
+      "default": "./src/inference.js"
     }
   },
   "dependencies": {
