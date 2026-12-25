@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:https';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
-  rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+  rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { localGoogleBrokerSocketDir } from '../../packages/provisioning/src/broker-origin.js';
 import { localEnv } from '../provision-common.mjs';
 
-const googleKeys = ['GOOGLE_LOGIN_ENABLED', 'GOOGLE_LOGIN_CLIENT_ID', 'GOOGLE_LOGIN_CLIENT_SECRET', 'GAIA_GOOGLE_LOGIN_BROKER_ORIGIN'];
+const googleKeys = ['GOOGLE_LOGIN_ENABLED', 'GOOGLE_LOGIN_CLIENT_ID', 'GOOGLE_LOGIN_CLIENT_SECRET',
+  'GAIA_GOOGLE_LOGIN_BROKER_ORIGIN', 'GAIA_GOOGLE_BROKER_TRANSPORT'];
 
 // Records every Compose invocation with the environment it would resolve the tenant from.
 const fakeDocker = [
@@ -108,7 +110,35 @@ test('provisioning passes only the shared broker origin and never uses legacy te
   assert.deepEqual(recreated.args.flatMap((argument, index) => argument === '--env-file' ? [recreated.args[index + 1]] : []), [join(f.path, '.env')]);
   assert.equal(readFileSync(f.googleFile, 'utf8'), legacy);
   assert.equal(readFileSync(join(f.path, '.env'), 'utf8'), localEnv({ ...f.state, googleLoginBrokerOrigin: brokerOrigin }));
+  assert.equal(readFileSync(join(f.path, 'local.yaml'), 'utf8').includes('GAIA_GOOGLE_BROKER_TRANSPORT'), false);
   const again = await f.run('provision');
   assert.equal(again.status, 0, again.stderr);
   assert.equal(JSON.parse(readFileSync(join(f.path, 'state.json'), 'utf8')).googleLoginBrokerOrigin, brokerOrigin);
+});
+
+test('local HTTP broker origin wires local transport into local.yaml while scrubbing shell overrides', async (t) => {
+  const f = await fixture(t);
+  const localOrigin = 'http://localhost:41999';
+  const uid = process.getuid();
+  const socketDir = process.platform === 'linux' ? localGoogleBrokerSocketDir(localOrigin, uid) : undefined;
+  const existed = socketDir ? existsSync(socketDir) : false;
+  if (socketDir && !existed) t.after(() => rmSync(socketDir, { recursive: true, force: true }));
+  const result = await f.run('provision', {
+    GAIA_GOOGLE_LOGIN_BROKER_ORIGIN: localOrigin,
+    GAIA_GOOGLE_BROKER_TRANSPORT: 'unix:/tmp/evil.sock',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const recreated = f.composeCalls().find((call) => call.args.includes('up') && call.args.includes('-d'));
+  assert.deepEqual(recreated.env, {});
+  const localYaml = readFileSync(join(f.path, 'local.yaml'), 'utf8');
+  if (process.platform === 'linux') {
+    assert.match(localYaml, /GAIA_GOOGLE_BROKER_TRANSPORT: unix:\/run\/gaia-google-broker\/broker\.sock/);
+    assert.match(localYaml, /create_host_path: false/);
+    assert.match(localYaml, /group_add:/);
+    assert.ok(localYaml.includes(`source: ${socketDir}`));
+    assert.equal(statSync(`/tmp/gaia-local-${uid}`).mode & 0o777, 0o700);
+    assert.equal(statSync(socketDir).mode & 0o777, 0o750);
+  } else {
+    assert.match(localYaml, /GAIA_GOOGLE_BROKER_TRANSPORT: http:\/\/host\.docker\.internal:41999/);
+  }
 });

@@ -6,3 +6,9 @@ export declare const GOOGLE_OAUTH_SECRET_KEYS: readonly [
 ];
 
 export function isGoogleBrokerOrigin(value: string): boolean;
+export function isLocalGoogleBrokerOrigin(value: string): boolean;
+export const localGoogleBrokerContainerDir: string;
+export const localGoogleBrokerSocketName: string;
+export const localGoogleBrokerContainerSocket: string;
+export function localGoogleBrokerSocketDir(origin: string, uid: number): string;
+export function isLocalGoogleBrokerTransport(value: string): boolean;

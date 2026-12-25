@@ -1,7 +1,5 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { createServer as createHttpServer, request as httpRequest } from 'node:http';
-import { isIP } from 'node:net';
 import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -38,92 +36,11 @@ function tenantEnvironment() {
   for (const key of GOOGLE_OAUTH_SECRET_KEYS) delete env[key];
   for (const key of Object.keys(env)) {
     if (key.startsWith('GAIA_PROVIDER_') || key === 'GAIA_PROVISION_COMMAND' || key === 'PORT'
-      || key === 'GAIA_DEV_GOOGLE_BROKER_ORIGIN' || key === 'GAIA_DEV_GOOGLE_BROKER_RELAY') {
+      || key === 'GAIA_DEV_GOOGLE_BROKER_ORIGIN' || key === 'GAIA_GOOGLE_BROKER_TRANSPORT') {
       delete env[key];
     }
   }
   return env;
-}
-
-const allowedBrokerRelayPaths = new Set([
-  '/api/google/start',
-  '/api/google/redeem',
-  '/api/google-tools/start',
-  '/api/google-tools/redeem',
-  '/api/google-tools/refresh',
-]);
-
-/**
- * Starts a narrow HTTP relay on the Docker bridge gateway IP forwarding only
- * server-to-server Google broker POST requests to the local host console.
- */
-export async function startDevBrokerRelay(providerOrigin, { bridgeHost, signal } = {}) {
-  if (!providerOrigin || !isGoogleBrokerOrigin(providerOrigin)) return null;
-  const providerUrl = new URL(providerOrigin);
-  if (providerUrl.protocol !== 'http:') return null;
-  const targetPort = Number(providerUrl.port || 80);
-
-  if (!bridgeHost) {
-    try {
-      bridgeHost = (await command('docker', [
-        'network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}',
-      ], { signal, privateOutput: true })).trim();
-    } catch {
-      return null;
-    }
-  }
-  if (!bridgeHost || isIP(bridgeHost) === 0) return null;
-
-  const server = createHttpServer((req, res) => {
-    if (req.method !== 'POST' || !allowedBrokerRelayPaths.has(req.url ?? '')) {
-      res.writeHead(404).end();
-      return;
-    }
-    const upstream = httpRequest({
-      hostname: '127.0.0.1',
-      port: targetPort,
-      method: 'POST',
-      path: req.url,
-      headers: { ...req.headers, host: providerUrl.host },
-    }, (response) => {
-      res.writeHead(response.statusCode ?? 502, response.headers);
-      response.pipe(res);
-    });
-    upstream.on('error', () => {
-      if (!res.headersSent) res.writeHead(502).end();
-      else res.destroy();
-    });
-    req.on('aborted', () => upstream.destroy());
-    res.on('close', () => {
-      if (!res.writableEnded) upstream.destroy();
-    });
-    req.pipe(upstream);
-  });
-
-  try {
-    await new Promise((resolveListen, rejectListen) => {
-      server.once('error', rejectListen);
-      server.listen({ host: bridgeHost, port: 0 }, () => {
-        server.off('error', rejectListen);
-        resolveListen();
-      });
-    });
-  } catch (error) {
-    console.warn(`Relais OAuth local indisponible sur ${bridgeHost} : ${error.message}`);
-    server.close();
-    return null;
-  }
-
-  const address = server.address();
-  const hostPart = isIP(bridgeHost) === 6 ? `[${bridgeHost}]` : bridgeHost;
-  const origin = `http://${hostPart}:${address.port}`;
-  return {
-    origin,
-    async close() {
-      server.closeAllConnections();
-      await new Promise((done) => server.close(done));
-    },
-  };
 }
 
 function buildImage(signal, target) {
@@ -153,7 +70,6 @@ export async function devAll(root, { dashboardDir, tenantSuffix, providerOrigin,
     if (statusFile) saveState(statusFile, statusSnapshot(phase, tenants, observation));
   };
   let provider;
-  let brokerRelay;
   let fallback;
   let image;
   let dockerUnavailable = false;
@@ -265,9 +181,6 @@ export async function devAll(root, { dashboardDir, tenantSuffix, providerOrigin,
         stopped.then(() => 'stopped'),
       ]);
       if (outcome !== 'ready' || signal.aborted) return;
-      if (!explicitBrokerOrigin && effectiveBrokerOrigin?.startsWith('http://')) {
-        brokerRelay = await startDevBrokerRelay(effectiveBrokerOrigin, { signal });
-      }
       publish('base-image');
       console.log('Préparation de l’image locale des espaces…');
       baseImage = await buildImage(signal);
@@ -327,8 +240,7 @@ export async function devAll(root, { dashboardDir, tenantSuffix, providerOrigin,
         const env = { ...tenantEnv, GAIA_LOCAL_STATE_DIR: root, GAIA_TENANT_ORIGIN_SUFFIX: tenantSuffix,
           GAIA_DEV_TENANT_IMAGE: image,
           GAIA_DEV_BASE_IMAGE: baseImage, GAIA_DEV_TENANT_SOURCE: checkout, GAIA_DEV_LOGS_OBSERVED: statusFile ? '1' : '0',
-          ...(effectiveBrokerOrigin ? { GAIA_DEV_GOOGLE_BROKER_ORIGIN: effectiveBrokerOrigin } : {}),
-          ...(brokerRelay ? { GAIA_DEV_GOOGLE_BROKER_RELAY: brokerRelay.origin } : {}) };
+          ...(effectiveBrokerOrigin ? { GAIA_DEV_GOOGLE_BROKER_ORIGIN: effectiveBrokerOrigin } : {}) };
         for (const [slug, project] of candidates) {
           const worker = launch(process.execPath, [provisioner, 'dev-tenant', slug], { env }, `L’espace ${slug}`, 'tenant');
           worker.project = project;
@@ -351,7 +263,6 @@ export async function devAll(root, { dashboardDir, tenantSuffix, providerOrigin,
     try { publish('shutdown'); }
     catch (error) { failed = true; console.error(`Impossible de publier l’arrêt : ${error.message}`); }
     await Promise.all([provider?.done, fallback?.done, ...[...workers.values()].map((worker) => worker.done)]);
-    if (brokerRelay) await brokerRelay.close().catch(() => {});
     // Tenants pause only after the provider and dev workers are gone; a provider that never
     // bound its listener (another console, failed startup) must leave the tenants alone.
     if (tenantLifecycleStarted) {
