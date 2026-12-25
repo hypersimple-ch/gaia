@@ -543,3 +543,18 @@ test('rename updates thread and snapshot title in place and dispose closes activ
   stream.emit('snapshot', makeSnapshot({ title: 'Ignoré' }));
   assert.equal(harness.controller.getState().snapshot?.title, 'Après');
 });
+
+test('mount re-enables the controller after a Strict Mode dispose cycle', async () => {
+  const harness = createMemoryHarness({
+    fetchHandler: path => path === '/api/chat/threads'
+      ? { ok: true, status: 200, data: [{ id: 't1', title: 'Après remount' }] }
+      : { ok: false, status: 404, data: undefined },
+  });
+  harness.controller.dispose();
+  assert.equal(await harness.controller.loadHistory({ hasNew: false, threadParam: null }), false);
+
+  harness.controller.mount();
+  assert.equal(await harness.controller.loadHistory({ hasNew: false, threadParam: null }), true);
+  assert.equal(harness.controller.getState().historyReading, 'read');
+  assert.equal(harness.controller.getState().threads[0].title, 'Après remount');
+});

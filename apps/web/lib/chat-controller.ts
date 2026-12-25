@@ -650,6 +650,9 @@ export function createChatController(options: ChatControllerOptions) {
     },
     selectVariant,
     stop,
+    mount() {
+      disposed = false;
+    },
     dispose() {
       disposed = true;
       closeStream();

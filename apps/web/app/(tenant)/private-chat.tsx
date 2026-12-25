@@ -109,10 +109,14 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const controller = controllerRef.current;
   const [state, setState] = useState<ChatState>(() => controller.getState());
   useEffect(() => {
+    controller.mount();
     setState(controller.getState());
-    return controller.subscribe(() => setState(controller.getState()));
+    const unsubscribe = controller.subscribe(() => setState(controller.getState()));
+    return () => {
+      unsubscribe();
+      controller.dispose();
+    };
   }, [controller]);
-  useEffect(() => () => controller.dispose(), [controller]);
 
   const {
     historyReading, ready, threads, selected, snapshot, draft, editingId, pending,
