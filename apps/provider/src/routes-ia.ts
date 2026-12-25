@@ -1,4 +1,4 @@
-import type { AiAssignment } from './ai-assignments.ts';
+import type { AiAssignment } from './inference-control-plane.ts';
 import { aiUsages, usageLabels, type AiUsage } from './ai-usages.ts';
 import { selectedConnection, serviceIaConnectionHref } from './service-ia.ts';
 

@@ -7,7 +7,7 @@ import {
   type GoogleToolsCapabilitiesSetting,
 } from '@gaia/provisioning/google-tools';
 import type { GoogleLoginSetting } from './google-login-setting.ts';
-import type { StoredAssignment, StoredChatSettings } from './ai-assignments.ts';
+import type { StoredAssignment, StoredChatSettings } from './inference-control-plane.ts';
 import type { AiUsage } from './ai-usages.ts';
 import type { Deployment } from './provisioner.ts';
 

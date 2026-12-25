@@ -8,7 +8,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ser
   const { serviceId } = await params;
   const { form, runtime } = result;
   try {
-    const connection = runtime.aiServices.registerConnection(serviceId, form);
+    const connection = runtime.inference.registerConnection(serviceId, form);
     return Response.json(connection, { status: 201 });
   } catch (error) {
     if (!(error instanceof runtime.AiRegistryError)) throw error;

@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { POST as assign } from '../app/api/workspaces/[slug]/assignments/route.ts';
-import { assignmentView, previewAssignmentChange } from '../src/ai-assignments.ts';
+import { assignmentView, previewAssignmentChange } from '../src/inference-control-plane.ts';
 import { initializeProvider } from '../lib/runtime.ts';
 
 const keys = { a1: 'cle-de-test-A-1-0123456789', a2: 'cle-de-test-A-2-0123456789', b1: 'cle-de-test-B-1-0123456789' };
@@ -126,18 +126,18 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost', provision
   }
   while (runtime.workspaces.list().some(w => w.status !== 'ready')) await delay(10);
 
-  const serviceA = runtime.aiServices.declareService(new URLSearchParams({ label: 'A', endpoint: `${serviceOrigin}/v1` }));
-  const serviceB = runtime.aiServices.declareService(new URLSearchParams({ label: 'B', endpoint: `${serviceOrigin}/v1` }));
-  const connA1 = runtime.aiServices.registerConnection(serviceA.id, new URLSearchParams({ label: 'clé 1', key: keys.a1 }));
-  const connA2 = runtime.aiServices.registerConnection(serviceA.id, new URLSearchParams({ label: 'clé 2', key: keys.a2 }));
-  const connB1 = runtime.aiServices.registerConnection(serviceB.id, new URLSearchParams({ label: 'clé 1', key: keys.b1 }));
-  await runtime.aiServices.discoverModels(connA1.id);
-  await runtime.aiServices.discoverModels(connA2.id);
-  await runtime.aiServices.discoverModels(connB1.id);
-  const beta = runtime.aiServices.registerModel(connA1.id, new URLSearchParams({ model: 'beta-v3' }));
-  const alpha = runtime.aiServices.registerModel(connA1.id, new URLSearchParams({ model: 'alpha-v2' }));
-  const memo = runtime.aiServices.registerModel(connA2.id, new URLSearchParams({ model: 'memo-v1' }));
-  const flash = runtime.aiServices.registerModel(connB1.id, new URLSearchParams({ model: 'flash-v4' }));
+  const serviceA = runtime.inference.declareService(new URLSearchParams({ label: 'A', endpoint: `${serviceOrigin}/v1` }));
+  const serviceB = runtime.inference.declareService(new URLSearchParams({ label: 'B', endpoint: `${serviceOrigin}/v1` }));
+  const connA1 = runtime.inference.registerConnection(serviceA.id, new URLSearchParams({ label: 'clé 1', key: keys.a1 }));
+  const connA2 = runtime.inference.registerConnection(serviceA.id, new URLSearchParams({ label: 'clé 2', key: keys.a2 }));
+  const connB1 = runtime.inference.registerConnection(serviceB.id, new URLSearchParams({ label: 'clé 1', key: keys.b1 }));
+  await runtime.inference.discoverModels(connA1.id);
+  await runtime.inference.discoverModels(connA2.id);
+  await runtime.inference.discoverModels(connB1.id);
+  const beta = runtime.inference.registerModel(connA1.id, new URLSearchParams({ model: 'beta-v3' }));
+  const alpha = runtime.inference.registerModel(connA1.id, new URLSearchParams({ model: 'alpha-v2' }));
+  const memo = runtime.inference.registerModel(connA2.id, new URLSearchParams({ model: 'memo-v1' }));
+  const flash = runtime.inference.registerModel(connB1.id, new URLSearchParams({ model: 'flash-v4' }));
 
   // Seed Alpes (Good, Fast, Mémoire) and Jura (Good).
   spaceState.alpes.routes.set('route-good', { id: 'route-good', connectionId: connA1.id, model: 'beta-v3', usage: 'chat', name: 'Good', inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500, revision: 'rev-alpes-good-1' });
@@ -149,8 +149,8 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost', provision
   void flash;
 
   // 1. Preview helper computes exact before -> after diff (capabilities, limits, model, tariffs).
-  const currentGoodView = assignmentView(runtime.aiServices, spaceState.alpes.routes.get('route-good'));
-  const preview = previewAssignmentChange(runtime.aiServices, currentGoodView, {
+  const currentGoodView = assignmentView(runtime.inference, spaceState.alpes.routes.get('route-good'));
+  const preview = previewAssignmentChange(runtime.inference, currentGoodView, {
     modelRegistryId: alpha.id, usage: 'chat', name: 'Good', description: 'Soigné (alpha)',
     inputCreditsPerMillion: 200, outputCreditsPerMillion: 600,
   }, 'Soigné');
@@ -225,14 +225,14 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost', provision
 
   // 5. Refreshing the common Service IA registry (discoverModels) NEVER overwrites approvals, local names, or tariffs.
   discoveryVersion = 2;
-  await runtime.aiServices.discoverModels(connA1.id);
-  const alpesGoodAfterRefresh = assignmentView(runtime.aiServices, spaceState.alpes.routes.get('route-good'));
+  await runtime.inference.discoverModels(connA1.id);
+  const alpesGoodAfterRefresh = assignmentView(runtime.inference, spaceState.alpes.routes.get('route-good'));
   assert.equal(alpesGoodAfterRefresh.name, 'Good');
   assert.equal(alpesGoodAfterRefresh.inputCreditsPerMillion, 200);
   assert.equal(alpesGoodAfterRefresh.outputCreditsPerMillion, 600);
   assert.equal(alpesGoodAfterRefresh.approvedBy, credentials.email);
   assert.equal(alpesGoodAfterRefresh.approvedAt, '2026-12-10T10:00:00.000Z');
-  const juraGoodAfterRefresh = assignmentView(runtime.aiServices, spaceState.jura.routes.get('route-jura-good'));
+  const juraGoodAfterRefresh = assignmentView(runtime.inference, spaceState.jura.routes.get('route-jura-good'));
   assert.equal(juraGoodAfterRefresh.modelId, 'beta-v3');
   assert.equal(juraGoodAfterRefresh.inputCreditsPerMillion, 400);
   void beta;

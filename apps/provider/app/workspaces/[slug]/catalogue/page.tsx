@@ -1,5 +1,4 @@
-import { assignmentView } from '../../../../src/ai-assignments';
-import { listServicesWithConnections } from '../../../../src/ai-services';
+import { listServicesWithConnections } from '../../../../src/inference-control-plane';
 import { canEditWorkspaceSettings } from '../../../../src/workspaces';
 import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
 import { AssignmentsEditor } from '../assignments/assignments-editor';
@@ -17,18 +16,18 @@ export default async function CataloguePage({ params, searchParams }: {
   // The fiche shows these settings once the provisioning of the espace is confirmed: before, nothing is read.
   const editable = canEditWorkspaceSettings(workspace);
   const services = editable
-    ? listServicesWithConnections(runtime.aiServices, connection => ({
+    ? listServicesWithConnections(runtime.inference, connection => ({
       ...connection,
-      models: runtime.aiServices.models(connection.id),
+      models: runtime.inference.models(connection.id),
     }))
     : [];
   let assignments;
   let settings;
   if (editable) {
     try {
-      const stored = await runtime.workspaces.readInferenceRoutes(slug);
-      assignments = stored.map(route => assignmentView(runtime.aiServices, route));
-      settings = await runtime.workspaces.readChatSettings(slug);
+      const catalogue = await runtime.inference.readSpaceCatalogue(slug);
+      assignments = catalogue.assignments;
+      settings = catalogue.settings;
     } catch { /* Assignments cannot be pushed without reading the current state of the instance. */ }
   }
   return (

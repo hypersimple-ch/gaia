@@ -7,8 +7,7 @@ import {
 import { dateInSentence, writtenNumber } from '@gaia/provisioning/format';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import type { InstancePushResult } from '../../lib/connection-push';
-import type { AiModelDiscovery, AiRegisteredModel, DiscoveredModel, RegistrySpace } from '../../src/ai-services';
+import type { AiModelDiscovery, AiRegisteredModel, DiscoveredModel, InstancePushResult, RegistrySpace } from '../../src/inference-control-plane';
 import {
   connectionChoiceLabel, connectionTitle, discoveredGroup, keyReplacementScopeText, missingModelWarning, modelColumns,
   notCommunicatedLegend, selectedConnection, type DiscoveredGroup, type ModelCell, type PublishedModel,

@@ -77,11 +77,11 @@ test('the supplier assigns memo-v1 to memory and a model to condensation, one ac
   for (let n = 0; n < 100 && runtime.workspaces.list()[0].status !== 'ready'; n++) await delay(30);
   assert.equal(runtime.workspaces.list()[0].status, 'ready');
 
-  const service = runtime.aiServices.declareService(new URLSearchParams({ label: 'A', endpoint: `${serviceOrigin}/v1` }));
-  const connection = runtime.aiServices.registerConnection(service.id, new URLSearchParams({ label: 'clé 2', key }));
-  await runtime.aiServices.discoverModels(connection.id);
-  const memo = runtime.aiServices.registerModel(connection.id, new URLSearchParams({ model: 'memo-v1' }));
-  const condense = runtime.aiServices.registerModel(connection.id, new URLSearchParams({ model: 'condense-v1' }));
+  const service = runtime.inference.declareService(new URLSearchParams({ label: 'A', endpoint: `${serviceOrigin}/v1` }));
+  const connection = runtime.inference.registerConnection(service.id, new URLSearchParams({ label: 'clé 2', key }));
+  await runtime.inference.discoverModels(connection.id);
+  const memo = runtime.inference.registerModel(connection.id, new URLSearchParams({ model: 'memo-v1' }));
+  const condense = runtime.inference.registerModel(connection.id, new URLSearchParams({ model: 'condense-v1' }));
 
   const { cookie: setCookie } = runtime.access.signIn(new URLSearchParams(credentials));
   const cookie = setCookie.split(';')[0];
@@ -141,7 +141,7 @@ test('the supplier assigns memo-v1 to memory and a model to condensation, one ac
   const replacement = await replaced.json();
   assert.equal(replacement.id, `route-${memo.id}`, 'the active slot was replaced, not duplicated');
   assert.equal(replacement.modelId, 'condense-v1');
-  const routes = await runtime.workspaces.readInferenceRoutes(slug);
+  const routes = await runtime.inference.readRoutes(slug);
   assert.equal(routes.filter(route => route.usage === 'memory').length, 1);
   assert.equal(routes.filter(route => route.usage === 'condensation').length, 1);
 
