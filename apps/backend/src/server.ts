@@ -4,7 +4,7 @@ import pg from 'pg';
 import { privateChat } from './chat.js';
 import { tenantApp } from './app.js';
 import { creditsStore } from './credits.js';
-import { devBrokerFetch } from './google-broker-client.js';
+import { googleBrokerFetch } from './google-broker-client.js';
 import { googleLoginBroker } from './google-login.js';
 import { googleToolsBrokerClient } from './google-tools.js';
 import { inferenceStore } from './inference.js';
@@ -28,9 +28,13 @@ const authSecret = required('BETTER_AUTH_SECRET');
 if (authSecret.length < 32) throw new Error('BETTER_AUTH_SECRET must contain at least 32 characters');
 const provisionSecret = required('PROVISION_SECRET');
 const brokerOrigin = process.env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN;
-const devBrokerRelay = process.env.NODE_ENV === 'development' ? process.env.GAIA_DEV_GOOGLE_BROKER_RELAY?.trim() || undefined : undefined;
+const brokerTransport = process.env.GAIA_GOOGLE_BROKER_TRANSPORT?.trim() || undefined;
+if (brokerTransport && !brokerOrigin) {
+  throw new Error('GAIA_GOOGLE_BROKER_TRANSPORT requires GAIA_GOOGLE_LOGIN_BROKER_ORIGIN');
+}
+const brokerFetch = brokerOrigin ? googleBrokerFetch(brokerOrigin, brokerTransport) : undefined;
 const google = brokerOrigin
-  ? googleLoginBroker(brokerOrigin, origin, provisionSecret, devBrokerFetch(brokerOrigin, devBrokerRelay))
+  ? googleLoginBroker(brokerOrigin, origin, provisionSecret, brokerFetch)
   : undefined;
 const toolsBrokerOrigin = process.env.GAIA_GOOGLE_TOOLS_BROKER_ORIGIN ?? brokerOrigin;
 const googleToolsBroker = toolsBrokerOrigin
@@ -38,7 +42,7 @@ const googleToolsBroker = toolsBrokerOrigin
       toolsBrokerOrigin,
       origin,
       provisionSecret,
-      toolsBrokerOrigin === brokerOrigin ? devBrokerFetch(toolsBrokerOrigin, devBrokerRelay) : fetch,
+      toolsBrokerOrigin === brokerOrigin ? brokerFetch : fetch,
     )
   : undefined;
 const rawPort = process.env.PORT ?? '3001';

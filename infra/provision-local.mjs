@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, existsSync, lstatSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, existsSync, lstatSync, rmSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
@@ -16,7 +16,13 @@ import {
   cleanWorktreeEnvironment, initializePrimaryDev, localWorktreeProfile, prepareDevWorktree, startDevWorktree,
   validateDevWorktree, withLocalPortLock,
 } from './dev-worktree.mjs';
-import { GOOGLE_OAUTH_SECRET_KEYS } from '../packages/provisioning/src/broker-origin.js';
+import {
+  GOOGLE_OAUTH_SECRET_KEYS,
+  isLocalGoogleBrokerOrigin,
+  localGoogleBrokerContainerDir,
+  localGoogleBrokerContainerSocket,
+  localGoogleBrokerSocketDir,
+} from '../packages/provisioning/src/broker-origin.js';
 import { application, command, credentials, googleLoginBrokerOrigin, infrastructure, isLocalTenantState, localEnv, printConnection,
   readState, run, saveState, secret, servicesOfInterest, template, waitForTenant, waitForWeb,
   withTenantLock, writePrivate } from './provision-common.mjs';
@@ -27,6 +33,67 @@ const localPorts = `services:
       - "127.0.0.1:\${GAIA_HTTPS_PORT}:443"
       - "[::1]:\${GAIA_HTTPS_PORT}:443"
 `;
+
+function ensureSafeDirectory(path, uid, mode, forbidden) {
+  if (!lstatSync(path, { throwIfNoEntry: false })) {
+    try { mkdirSync(path, { mode }); }
+    catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    chmodSync(path, mode);
+  }
+  const stat = lstatSync(path);
+  if (!stat.isDirectory() || stat.uid !== uid || (stat.mode & forbidden) !== 0) {
+    throw new Error(`Chemin de socket Google local non sûr : ${path}.`);
+  }
+  if ((stat.mode & 0o777) !== mode) chmodSync(path, mode);
+}
+
+function ensureLocalBrokerSocketDir(brokerOrigin) {
+  const uid = process.getuid();
+  ensureSafeDirectory(`/tmp/gaia-local-${uid}`, uid, 0o700, 0o077);
+  const socketDir = localGoogleBrokerSocketDir(brokerOrigin, uid);
+  ensureSafeDirectory(socketDir, uid, 0o750, 0o027);
+  return socketDir;
+}
+
+function localBrokerBackendBlock(brokerOrigin) {
+  if (!brokerOrigin || !isLocalGoogleBrokerOrigin(brokerOrigin)) return '';
+  if (process.platform === 'linux') {
+    const socketDir = ensureLocalBrokerSocketDir(brokerOrigin);
+    return `  backend:
+    group_add:
+      - "${process.getgid()}"
+    environment:
+      GAIA_GOOGLE_BROKER_TRANSPORT: unix:${localGoogleBrokerContainerSocket}
+    volumes:
+      - type: bind
+        source: ${socketDir}
+        target: ${localGoogleBrokerContainerDir}
+        bind:
+          create_host_path: false
+`;
+  }
+  const port = new URL(brokerOrigin).port || '80';
+  return `  backend:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      GAIA_GOOGLE_BROKER_TRANSPORT: http://host.docker.internal:${port}
+`;
+}
+
+function localOverride(state) {
+  return `${localPorts}${localBrokerBackendBlock(state.googleLoginBrokerOrigin)}`;
+}
+
+function syncLocalOverride(path, state) {
+  const file = join(path, 'local.yaml');
+  const next = localOverride(state);
+  if (existsSync(file) && readFileSync(file, 'utf8') === next) return false;
+  writePrivate(file, next);
+  return true;
+}
 
 
 async function ensureCa(root) {
@@ -81,15 +148,20 @@ function composeInvocation(path, project, args, { development, image } = {}) {
     'BETTER_AUTH_SECRET', 'PROVISION_SECRET', 'GAIA_HTTPS_PORT', 'COMPOSE_ENV_FILES',
     'COMPOSE_REMOVE_ORPHANS', 'GAIA_DEV_LOGS_OBSERVED',
     'GOOGLE_LOGIN_ENABLED', ...GOOGLE_OAUTH_SECRET_KEYS, 'GAIA_GOOGLE_LOGIN_BROKER_ORIGIN',
-    'GAIA_DEV_GOOGLE_BROKER_ORIGIN', 'GAIA_DEV_GOOGLE_BROKER_RELAY']) delete env[key];
+    'GAIA_GOOGLE_BROKER_TRANSPORT', 'GAIA_DEV_GOOGLE_BROKER_ORIGIN']) delete env[key];
   if (image) env.GAIA_TENANT_IMAGE = image;
   const files = ['-f', join(path, 'compose.yaml'), '-f', join(path, 'local.yaml')];
   if (development) {
     env.GAIA_DEV_TENANT_SESSION = development;
     const persistedBrokerOrigin = readState(join(path, 'state.json'))?.googleLoginBrokerOrigin ?? '';
-    env.GAIA_DEV_GOOGLE_BROKER_ORIGIN = process.env.GAIA_DEV_GOOGLE_BROKER_ORIGIN || persistedBrokerOrigin;
-    env.GAIA_DEV_GOOGLE_BROKER_RELAY = process.env.GAIA_DEV_GOOGLE_BROKER_RELAY ?? '';
+    const devBrokerOrigin = process.env.GAIA_DEV_GOOGLE_BROKER_ORIGIN || persistedBrokerOrigin;
+    env.GAIA_DEV_GOOGLE_BROKER_ORIGIN = devBrokerOrigin;
     files.push('-f', join(checkout, 'infra', 'tenant-dev.compose.yaml'));
+    if (devBrokerOrigin && isLocalGoogleBrokerOrigin(devBrokerOrigin)) {
+      const devBrokerFile = join(path, 'dev-broker.yaml');
+      writePrivate(devBrokerFile, `services:\n${localBrokerBackendBlock(devBrokerOrigin)}`);
+      files.push('-f', devBrokerFile);
+    }
   }
   return { env, args: ['compose', '--project-name', project, '--project-directory', path,
     '--env-file', join(path, '.env'), ...files, ...args] };
@@ -270,7 +342,8 @@ async function developTenant(root, slug, signal) {
     const up = (names, options) => tenantCompose(
       ['up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--force-recreate', ...names], options);
     const ready = () => waitForTenant(state.origin, 90_000, ca);
-    if (application.some((name) => previous.get(name).image !== base)) {
+    const overrideChanged = syncLocalOverride(path, state);
+    if (overrideChanged || application.some((name) => previous.get(name).image !== base)) {
       console.log(`Mise à niveau du backend et du web : ${state.origin}`);
       await up(application);
     }
@@ -487,7 +560,7 @@ if (dashboardRuntime) {
       const ca = await writeTls(root, path, new URL(state.origin).hostname);
       writePrivate(join(path, 'compose.yaml'), template('tenant.compose.yaml'));
       writePrivate(join(path, 'Caddyfile'), template('Caddyfile'));
-      writePrivate(join(path, 'local.yaml'), localPorts);
+      writePrivate(join(path, 'local.yaml'), localOverride(state));
       writePrivate(join(path, '.env'), localEnv(state));
       await compose(path, state.project, ['up', '-d'], { privateOutput: true });
       return ca;
@@ -621,6 +694,9 @@ if (dashboardRuntime) {
         return rolled;
       };
       try {
+        if (process.platform === 'linux' && state.googleLoginBrokerOrigin && isLocalGoogleBrokerOrigin(state.googleLoginBrokerOrigin)) {
+          ensureLocalBrokerSocketDir(state.googleLoginBrokerOrigin);
+        }
         if (entry.services.includes('postgres')) {
           // With its database in the record, `compose start` makes the backend wait
           // for a healthy postgres.
@@ -672,6 +748,9 @@ if (dashboardRuntime) {
       const missing = startOrder.filter((service) => !before.has(service));
       if (missing.length) throw new Error(`Conteneurs absents (${missing.join(', ')}).`);
       const ca = readFileSync(join(root, 'ca.crt'));
+      if (process.platform === 'linux' && state.googleLoginBrokerOrigin && isLocalGoogleBrokerOrigin(state.googleLoginBrokerOrigin)) {
+        ensureLocalBrokerSocketDir(state.googleLoginBrokerOrigin);
+      }
       // The session lock is held and every container belongs to this directory.
       // Restore only abandoned hot slots to the recorded runtime image; never
       // restart their obsolete source mounts or recreate healthy neighbors.

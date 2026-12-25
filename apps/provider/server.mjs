@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { format } from 'node:util';
 import next from 'next';
-import { initializeProvider } from './lib/runtime.ts';
+import { initializeProvider, providerRuntime } from './lib/runtime.ts';
+import { startLocalGoogleBroker } from './src/local-google-broker.ts';
 import { providerLog } from './src/log.ts';
 
 const host = process.env.GAIA_PROVIDER_HOST ?? '127.0.0.1';
@@ -59,14 +60,48 @@ const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, 
     else response.writeHead(500, { 'Cache-Control': 'no-store' }).end();
   });
 });
+let localGoogleBroker = null;
+let closing = false;
+async function shutdown() {
+  if (closing) return;
+  closing = true;
+  const forceExit = setTimeout(() => process.exit(0), 1_000);
+  forceExit.unref();
+  try {
+    await localGoogleBroker?.close().catch(() => {});
+    if (server.listening) {
+      server.closeAllConnections?.();
+      await new Promise((resolve) => server.close(() => resolve()));
+    }
+  } finally {
+    clearTimeout(forceExit);
+    process.exit(0);
+  }
+}
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);
+
 try {
   const listening = once(server, 'listening');
   server.listen(port, host);
   await listening;
+  localGoogleBroker = await startLocalGoogleBroker(
+    access.origin,
+    () => {
+      const runtime = providerRuntime();
+      return { googleBroker: runtime.googleBroker, googleToolsBroker: runtime.googleToolsBroker };
+    },
+    { onError: () => providerLog('Erreur interne du relais Google local.', 'error') },
+  );
   providerLog('Console fournisseur Gaia (Next.js) disponible.');
   process.send?.({ type: 'gaia-provider-ready' }, () => {}); // Optional dev supervisor.
 } catch (error) {
   // Next's uncaught-exception handler otherwise leaves a failed bind alive in dev.
+  await localGoogleBroker?.close().catch(() => {});
+  if (server.listening) {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(() => resolve()));
+  }
   await new Promise((done) => providerLog(String(error), 'error', done));
   process.exit(1);
 }

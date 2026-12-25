@@ -1,22 +1,108 @@
 import { createHash, createHmac } from 'node:crypto';
-import { isGoogleBrokerOrigin } from '@gaia/provisioning/broker-origin';
+import { request as httpRequest } from 'node:http';
+import {
+  isGoogleBrokerOrigin,
+  isLocalGoogleBrokerOrigin,
+  isLocalGoogleBrokerTransport,
+} from '@gaia/provisioning/broker-origin';
 import { z } from 'zod';
 
 export const opaqueBrokerToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const brokerStartSchema = z.object({ url: z.string().url(), state: opaqueBrokerToken });
 
-/**
- * Rewrites server-to-server broker requests in local development to go through
- * the Docker-bridge host relay while preserving the external brokerOrigin on URLs.
- */
-export function devBrokerFetch(brokerOrigin: string, relayOrigin?: string, request: typeof fetch = fetch): typeof fetch {
-  if (!relayOrigin) return request;
-  let relay: URL;
-  try { relay = new URL(relayOrigin); }
-  catch { throw new Error('GAIA_DEV_GOOGLE_BROKER_RELAY must be an exact HTTP origin'); }
-  if (relay.protocol !== 'http:' || relay.origin !== relayOrigin) {
-    throw new Error('GAIA_DEV_GOOGLE_BROKER_RELAY must be an exact HTTP origin');
+function extractHeaders(initHeaders?: HeadersInit): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!initHeaders) return result;
+  if (initHeaders instanceof Headers) {
+    initHeaders.forEach((value, key) => { result[key] = value; });
+  } else if (Array.isArray(initHeaders)) {
+    for (const [key, value] of initHeaders) result[key] = value;
+  } else {
+    for (const [key, value] of Object.entries(initHeaders)) {
+      if (value !== undefined) result[key] = value;
+    }
   }
+  return result;
+}
+
+async function readRequestBody(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Buffer> {
+  const body = init?.body;
+  if (body !== undefined) {
+    if (body === null) return Buffer.alloc(0);
+    if (typeof body === 'string') return Buffer.from(body);
+    if (body instanceof Uint8Array) return Buffer.from(body);
+    if (body instanceof ArrayBuffer) return Buffer.from(body);
+    if (ArrayBuffer.isView(body)) return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+    return Buffer.from(String(body));
+  }
+  if (input instanceof Request) {
+    return Buffer.from(await input.arrayBuffer());
+  }
+  return Buffer.alloc(0);
+}
+
+function unixBrokerRequest(
+  socketPath: string,
+  target: URL,
+  input: Parameters<typeof fetch>[0],
+  init?: RequestInit,
+): Promise<Response> {
+  return readRequestBody(input, init).then((body) => new Promise((resolve, reject) => {
+    const baseHeaders = input instanceof Request ? extractHeaders(input.headers) : {};
+    const headers: Record<string, string> = {
+      ...baseHeaders,
+      ...extractHeaders(init?.headers),
+      host: target.host,
+      'content-length': String(body.byteLength),
+    };
+    const method = init?.method ?? (input instanceof Request ? input.method : 'POST');
+    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const req = httpRequest({
+      socketPath,
+      method,
+      path: `${target.pathname}${target.search}`,
+      headers,
+      signal: signal ?? undefined,
+    }, (res) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on('data', (chunk: Buffer) => {
+        size += chunk.byteLength;
+        if (size > 65_536) {
+          res.destroy(new Error('Google broker response too large'));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      res.on('error', reject);
+      res.on('end', () => {
+        const status = res.statusCode ?? 500;
+        const contentType = res.headers['content-type'];
+        resolve(new Response(status === 204 || status === 304 ? null : Buffer.concat(chunks, size), {
+          status,
+          headers: { 'content-type': Array.isArray(contentType) ? contentType[0] : (contentType ?? 'application/json') },
+        }));
+      });
+    });
+    req.on('error', reject);
+    req.end(body);
+  }));
+}
+
+/**
+ * Routes server-to-server broker requests for local HTTP broker origins through
+ * a private Unix domain socket (Linux) or host.docker.internal (non-Linux)
+ * while preserving the external brokerOrigin on URLs and Host headers.
+ */
+export function googleBrokerFetch(brokerOrigin: string, transport?: string, request: typeof fetch = fetch): typeof fetch {
+  if (!transport) return request;
+  if (!isLocalGoogleBrokerOrigin(brokerOrigin)) {
+    throw new Error('GAIA_GOOGLE_BROKER_TRANSPORT is only allowed for local HTTP broker origins');
+  }
+  if (!isLocalGoogleBrokerTransport(transport)) {
+    throw new Error('GAIA_GOOGLE_BROKER_TRANSPORT must be a unix:/... socket path or http://host.docker.internal[:port]');
+  }
+  const socketPath = transport.startsWith('unix:') ? transport.slice('unix:'.length) : undefined;
   return (input, init) => {
     const target = typeof input === 'string'
       ? new URL(input)
@@ -24,7 +110,8 @@ export function devBrokerFetch(brokerOrigin: string, relayOrigin?: string, reque
         ? new URL(input.href)
         : new URL(input.url);
     if (target.origin !== brokerOrigin) return request(input, init);
-    const forwarded = `${relay.origin}${target.pathname}${target.search}`;
+    if (socketPath) return unixBrokerRequest(socketPath, target, input, init);
+    const forwarded = `${transport}${target.pathname}${target.search}`;
     if (input instanceof Request) return request(new Request(forwarded, input), init);
     return request(forwarded, init);
   };

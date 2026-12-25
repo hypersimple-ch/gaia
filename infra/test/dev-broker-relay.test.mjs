@@ -2,12 +2,10 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { startDevBrokerRelay } from '../dev-all.mjs';
 
 const slug = 'recette-test';
 const suffix = 'wt-abc123.localhost';
@@ -21,83 +19,6 @@ async function until(check, attempts = 400) {
 function write(file, content, mode) {
   writeFileSync(file, content, ...(mode ? [{ mode }] : []));
 }
-
-test('startDevBrokerRelay forwards only exact broker POST endpoints with rewritten Host', async (t) => {
-  const upstreamVisits = [];
-  const upstream = createServer(async (req, res) => {
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    upstreamVisits.push({
-      method: req.method,
-      url: req.url,
-      host: req.headers.host,
-      authorization: req.headers.authorization,
-      contentType: req.headers['content-type'],
-      body: Buffer.concat(chunks).toString('utf8'),
-    });
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, path: req.url }));
-  });
-  upstream.listen(0, '127.0.0.1');
-  await once(upstream, 'listening');
-  t.after(async () => {
-    upstream.closeAllConnections();
-    await new Promise((done) => upstream.close(done));
-  });
-
-  const targetPort = upstream.address().port;
-  const providerOrigin = `http://console.wt-abc123.localhost:${targetPort}`;
-  assert.equal(await startDevBrokerRelay(`https://console.wt-abc123.localhost:${targetPort}`, { bridgeHost: '127.0.0.1' }), null);
-
-  const relay = await startDevBrokerRelay(providerOrigin, { bridgeHost: '127.0.0.1' });
-  assert.ok(relay);
-  t.after(() => relay.close());
-
-  const allowedPaths = [
-    '/api/google/start',
-    '/api/google/redeem',
-    '/api/google-tools/start',
-    '/api/google-tools/redeem',
-    '/api/google-tools/refresh',
-  ];
-
-  for (const pathname of allowedPaths) {
-    const response = await fetch(`${relay.origin}${pathname}`, {
-      method: 'POST',
-      headers: {
-        authorization: 'Bearer secret-token',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ origin: 'https://tenant.example.test', proof: 'p' }),
-    });
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true, path: pathname });
-  }
-
-  assert.equal(upstreamVisits.length, allowedPaths.length);
-  for (const [index, visit] of upstreamVisits.entries()) {
-    assert.equal(visit.method, 'POST');
-    assert.equal(visit.url, allowedPaths[index]);
-    assert.equal(visit.host, `console.wt-abc123.localhost:${targetPort}`);
-    assert.equal(visit.authorization, 'Bearer secret-token');
-    assert.equal(visit.contentType, 'application/json');
-    assert.equal(visit.body, JSON.stringify({ origin: 'https://tenant.example.test', proof: 'p' }));
-  }
-
-  const blocked = [
-    ['GET', '/api/google/start'],
-    ['GET', '/api/google/authorize'],
-    ['GET', '/connexion'],
-    ['POST', '/api/workspaces/demo/google-login'],
-    ['POST', '/api/google/start?extra=1'],
-    ['POST', '/api/google/../connexion'],
-  ];
-  for (const [method, pathname] of blocked) {
-    const response = await fetch(`${relay.origin}${pathname}`, { method });
-    assert.equal(response.status, 404, `${method} ${pathname} should return 404`);
-  }
-  assert.equal(upstreamVisits.length, allowedPaths.length, 'blocked requests must never hit upstream');
-});
 
 function devBrokerFixture(t, { providerOrigin, extraEnv = {} }) {
   const fixture = mkdtempSync(join(tmpdir(), 'gaia-dev-broker-'));
@@ -122,9 +43,7 @@ function devBrokerFixture(t, { providerOrigin, extraEnv = {} }) {
 
   write(join(fixture, 'bin', 'docker'), `#!/usr/bin/env node
 const args = process.argv.slice(2);
-if (args[0] === 'network' && args[1] === 'inspect') {
-  console.log('127.0.0.1');
-} else if (args[0] === 'build') {
+if (args[0] === 'build') {
   console.log('sha256:' + 'a'.repeat(64));
 } else if (args[0] === 'tag') {
 } else if (args[0] === 'ps') {
@@ -161,7 +80,7 @@ const fixture = process.env.GAIA_TEST_FIXTURE;
 writeFileSync(join(fixture, 'worker.pid'), String(process.pid));
 writeFileSync(join(fixture, 'worker-env.json'), JSON.stringify({
   GAIA_DEV_GOOGLE_BROKER_ORIGIN: process.env.GAIA_DEV_GOOGLE_BROKER_ORIGIN ?? null,
-  GAIA_DEV_GOOGLE_BROKER_RELAY: process.env.GAIA_DEV_GOOGLE_BROKER_RELAY ?? null,
+  GAIA_GOOGLE_BROKER_TRANSPORT: process.env.GAIA_GOOGLE_BROKER_TRANSPORT ?? null,
   GOOGLE_LOGIN_CLIENT_SECRET: process.env.GOOGLE_LOGIN_CLIENT_SECRET ?? null,
   GOOGLE_TOOLS_CLIENT_SECRET: process.env.GOOGLE_TOOLS_CLIENT_SECRET ?? null,
 }));
@@ -184,6 +103,7 @@ await devAll(${JSON.stringify(root)}, {
     GAIA_TEST_PROJECT: project,
     GOOGLE_LOGIN_CLIENT_SECRET: 'login-secret-value',
     GOOGLE_TOOLS_CLIENT_SECRET: 'tools-secret-value',
+    GAIA_GOOGLE_BROKER_TRANSPORT: 'unix:/tmp/evil.sock',
     PATH: `${join(fixture, 'bin')}:${process.env.PATH}`,
     ...extraEnv,
   };
@@ -207,7 +127,7 @@ await devAll(${JSON.stringify(root)}, {
   return { child, closed, fixture, readTrace };
 }
 
-test('devAll injects providerOrigin dynamically and starts a local broker relay without leaking secrets', async (t) => {
+test('devAll injects providerOrigin dynamically without leaking secrets or shell transport overrides', async (t) => {
   const providerOrigin = 'http://console.wt-abc123.localhost:11782';
   const { child, closed, fixture, readTrace } = devBrokerFixture(t, { providerOrigin });
   await until(() => readTrace().includes('worker'));
@@ -221,7 +141,7 @@ test('devAll injects providerOrigin dynamically and starts a local broker relay 
 
   const workerEnv = JSON.parse(readFileSync(join(fixture, 'worker-env.json'), 'utf8'));
   assert.equal(workerEnv.GAIA_DEV_GOOGLE_BROKER_ORIGIN, providerOrigin);
-  assert.match(workerEnv.GAIA_DEV_GOOGLE_BROKER_RELAY, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.equal(workerEnv.GAIA_GOOGLE_BROKER_TRANSPORT, null);
   assert.equal(workerEnv.GOOGLE_LOGIN_CLIENT_SECRET, null);
   assert.equal(workerEnv.GOOGLE_TOOLS_CLIENT_SECRET, null);
 
@@ -230,7 +150,7 @@ test('devAll injects providerOrigin dynamically and starts a local broker relay 
   assert.deepEqual([code, exitSignal], [0, null]);
 });
 
-test('devAll honors explicit GAIA_GOOGLE_LOGIN_BROKER_ORIGIN and skips starting a local relay', async (t) => {
+test('devAll honors explicit GAIA_GOOGLE_LOGIN_BROKER_ORIGIN for console and worker', async (t) => {
   const explicitOrigin = 'https://tunnel.example.test';
   const { child, closed, fixture, readTrace } = devBrokerFixture(t, {
     providerOrigin: 'http://console.wt-abc123.localhost:11782',
@@ -243,7 +163,7 @@ test('devAll honors explicit GAIA_GOOGLE_LOGIN_BROKER_ORIGIN and skips starting 
 
   const workerEnv = JSON.parse(readFileSync(join(fixture, 'worker-env.json'), 'utf8'));
   assert.equal(workerEnv.GAIA_DEV_GOOGLE_BROKER_ORIGIN, explicitOrigin);
-  assert.equal(workerEnv.GAIA_DEV_GOOGLE_BROKER_RELAY, null);
+  assert.equal(workerEnv.GAIA_GOOGLE_BROKER_TRANSPORT, null);
 
   child.kill('SIGTERM');
   const [code, exitSignal] = await closed;

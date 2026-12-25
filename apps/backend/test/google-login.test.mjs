@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { tenantApp } from '../dist/app.js';
+import { googleBrokerFetch } from '../dist/google-broker-client.js';
 import { googleLoginBroker } from '../dist/google-login.js';
 import { googleLogin } from '../../provider/src/google-login.ts';
 import { createGoogleBroker } from '../../provider/src/google-broker.ts';
+import { startLocalGoogleBroker } from '../../provider/src/local-google-broker.ts';
 import { migrate } from '../dist/migrate.js';
 import { email, googleIdentityFixture } from '../../provider/test/google-identity-fixture.mjs';
 
@@ -257,4 +262,90 @@ test('Google login client requests identity scopes only', () => {
   assert.deepEqual(url.searchParams.get('scope').split(' ').sort(), ['email', 'openid']);
   assert.equal(url.searchParams.get('client_id'), 'google-login-client');
   assert.equal(url.searchParams.get('redirect_uri'), 'https://example.test/api/google/callback');
+});
+
+test('local broker transport bridges local HTTP brokers without weakening HTTPS origins', async (t) => {
+  const localOrigin = 'http://localhost:3100';
+  assert.throws(() => googleBrokerFetch('https://gaia.test', 'unix:/tmp/x.sock'), /only allowed for local HTTP/);
+  assert.throws(() => googleBrokerFetch('https://gaia.test', 'http://host.docker.internal:3100'), /only allowed for local HTTP/);
+  for (const bad of ['http://evil.test:3100', 'unix:relative.sock', 'https://host.docker.internal:3100']) {
+    assert.throws(() => googleBrokerFetch(localOrigin, bad), /must be a unix:\/... socket path/);
+  }
+
+  const forwarded = [];
+  const spy = googleBrokerFetch(localOrigin, 'http://host.docker.internal:3100', async (input) => {
+    forwarded.push(String(input));
+    const state = 's'.repeat(43);
+    return Response.json({ url: `${localOrigin}/api/google/authorize?state=${state}`, state });
+  });
+  const desktopClient = googleLoginBroker(localOrigin, 'https://desktop.localhost:17731', provisionSecret, spy);
+  const started = await desktopClient.start('p'.repeat(43));
+  assert.deepEqual(forwarded, ['http://host.docker.internal:3100/api/google/start']);
+  assert.equal(started.url, `${localOrigin}/api/google/authorize?state=${'s'.repeat(43)}`);
+  assert.ok(desktopClient.authorize('p'.repeat(43), 's'.repeat(43), 'b'.repeat(43)).startsWith(`${localOrigin}/api/google/authorize?`));
+
+  if (process.platform !== 'linux') return;
+  assert.ok(process.env.TEST_DATABASE_URL, 'Set TEST_DATABASE_URL to a disposable PostgreSQL server/role with CREATEDB');
+  const dir = mkdtempSync(join(tmpdir(), 'gaia-backend-local-broker-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const socketPath = join(dir, 'broker.sock');
+  const spaceOrigin = 'https://unix-broker.localhost:17731';
+  const localBroker = createGoogleBroker(localOrigin, googleIdentityFixture(), async (origin, authorization) =>
+    origin === spaceOrigin && authorization === `Bearer ${provisionSecret}`);
+  const local = await startLocalGoogleBroker(localOrigin, () => ({ googleBroker: localBroker }), { socketPath });
+  assert.ok(local);
+  t.after(() => local.close());
+
+  const adminUrl = new URL(process.env.TEST_DATABASE_URL);
+  const admin = new pg.Client({ connectionString: adminUrl.href });
+  await admin.connect();
+  const name = `gaia_local_broker_${randomUUID().replaceAll('-', '')}`;
+  await admin.query(`CREATE DATABASE ${name}`);
+  adminUrl.pathname = `/${name}`;
+  const db = new Kysely({ dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: adminUrl.href }) }) });
+  t.after(async () => {
+    await db.destroy();
+    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await admin.end();
+  });
+  await migrate(db, spaceOrigin, secret);
+
+  const client = googleLoginBroker(
+    localOrigin,
+    spaceOrigin,
+    provisionSecret,
+    googleBrokerFetch(localOrigin, `unix:${socketPath}`),
+  );
+  const app = tenantApp(db, spaceOrigin, secret, provisionSecret, client);
+  const req = (path, body, cookie, authorization) => app.request(`${spaceOrigin}${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {
+      origin: spaceOrigin,
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(cookie ? { cookie } : {}),
+      ...(authorization ? { authorization } : {}),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const provision = await req('/api/provision', branding, undefined, `Bearer ${provisionSecret}`);
+  assert.equal(provision.status, 200);
+  assert.equal((await req('/api/auth/google/setting', { google: true, revision: 0 }, undefined, `Bearer ${provisionSecret}`)).status, 200);
+  const { invitationUrl } = await provision.json();
+  const token = new URLSearchParams(new URL(invitationUrl).hash.slice(1)).get('token');
+
+  const start = await req('/api/auth/google/start', { token });
+  assert.equal(start.status, 200);
+  const startUrl = (await start.clone().json()).url;
+  assert.ok(startUrl.startsWith(`${localOrigin}/api/google/authorize?state=`));
+  const authorize = await localBroker(new Request(startUrl));
+  const target = new URL(authorize.headers.get('location'));
+  const proof = await req(target.pathname + target.search, undefined, cookies(start));
+  const googleAuth = await localBroker(new Request(proof.headers.get('location'), { headers: { cookie: cookies(authorize) } }));
+  const state = new URL(googleAuth.headers.get('location')).searchParams.get('state');
+  const callback = await localBroker(new Request(`${localOrigin}/api/google/callback?code=valid&state=${state}`, { headers: { cookie: cookies(authorize) } }));
+  const result = new URL(callback.headers.get('location'));
+  const accepted = await req(result.pathname + result.search, undefined, cookies(start));
+  assert.equal(accepted.headers.get('location'), spaceOrigin);
+  assert.deepEqual(await (await req('/api/me', undefined, cookies(accepted))).json(),
+    { email, role: 'admin', designer: false, feedbackEnabled: false });
 });
