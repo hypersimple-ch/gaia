@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { startProviderRecetteHarness } from './recette-provider-harness.mjs';
+import { withDisposableConsole } from './disposable-console.mjs';
 import { assertNoTouchZone, assertTouchZones, withTouchPage } from './recette-touch-zone.mjs';
 import { closesOn, keepsUnsavedText } from './recette-unsaved-text.mjs';
 
@@ -66,7 +66,7 @@ const sidebarWidth = async (page, width) => {
 const atRest = (page) => page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
 const focusedName = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent.trim());
 
-const harness = await startProviderRecetteHarness({
+await withDisposableConsole({
   prefix: 'gaia-service-ia-recipe-',
   email,
   provisionSecret: 'service-ia-recipe-tenant-secret',
@@ -74,8 +74,8 @@ const harness = await startProviderRecetteHarness({
     { slug: 'alpes', name: 'Alpes' },
     { slug: 'jura', name: 'Jura' },
   ],
-  createStore: () => ({ routes: [], connections: {}, chat: { descriptions: {}, fallbackOrder: [] } }),
-  handleOrion(request, response) {
+  browser: true,
+  aiService(request, response) {
     request.resume();
     request.on('end', async () => {
       await orionHeld;
@@ -133,27 +133,7 @@ const harness = await startProviderRecetteHarness({
       response.end(JSON.stringify({ error: 'unauthorized' }));
     });
   },
-  handleTenant({ store, method, pathname, body, send }) {
-    if (method === 'GET' && pathname === '/api/inference/routes') return send(200, { routes: store.routes });
-    if (method === 'GET' && pathname === '/api/inference/chat-catalogue') return send(200, store.chat);
-    const connMatch = /^\/api\/inference\/connections\/([^/]+)$/.exec(pathname);
-    if (method === 'PUT' && connMatch) {
-      const parsed = JSON.parse(body);
-      store.connections[connMatch[1]] = parsed;
-      return send(200, { id: connMatch[1], label: parsed.label, endpoint: parsed.endpoint });
-    }
-    const routeMatch = /^\/api\/inference\/routes\/([^/]+)$/.exec(pathname);
-    if (method === 'PUT' && routeMatch) {
-      const parsed = JSON.parse(body);
-      const applied = { id: routeMatch[1], ...parsed, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-      store.routes = [...store.routes.filter(route => route.id !== applied.id), applied];
-      return send(200, applied);
-    }
-    return send(404, { error: 'not_found' });
-  },
-});
-
-try {
+}, async (harness) => {
   const { origin, orionOrigin, tenantState, page } = harness;
 
   // Verify global navigation has only Espaces, Service IA and Avis, and persistent Console fournisseur brand.
@@ -838,6 +818,4 @@ try {
   await signsOut('depuis le tiroir', fromDrawer, async () => assert.equal(await drawer.count(), 1));
 
   console.log('OK : Service IA, une carte par service et un tableau par connexion, navigation globale, barre repliée en bande (#334), ligne et menu du compte (#346), tiroir « Menu » sous 60rem (#348), second appui qui ramène là où l’on était (#335), ?connexion=, découverte (attente, échec), filtre au-delà de 8, préenregistrement, suppression, textes tapés gardés (#344), prix publié vs « — », Alpes/Jura et opérations #178.');
-} finally {
-  await harness.close();
-}
+});

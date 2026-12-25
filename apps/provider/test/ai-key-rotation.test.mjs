@@ -2,24 +2,17 @@
 // verifies 401/403/422/502/200 API controls, zero secret leaks in API responses, registry/workspace
 // reads, SQLite storage, logs, and compiled SSR HTML of /service-ia and workspace routes.
 import assert from 'node:assert/strict';
-import { execFileSync, fork } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { once } from 'node:events';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer as createHttpServer } from 'node:http';
-import { createServer as createHttpsServer } from 'node:https';
-import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { serveAiService, withDisposableConsole } from '../../../scripts/disposable-console.mjs';
 import { POST as rotateConnection } from '../app/api/ai-services/connections/rotate/route.ts';
 import { initializeProvider } from '../lib/runtime.ts';
 import { keyReplacementScopeText } from '../src/service-ia.ts';
 
-const root = fileURLToPath(new URL('../../..', import.meta.url));
 const prodInitialKey = 'orion-prod-initial-key-0123456789';
 const prodRotatedKey = 'orion-prod-rotated-key-0123456789';
 const essaisInitialKey = 'orion-essais-initial-key-0123456';
@@ -42,15 +35,6 @@ function assertNoSecretLeaks(text, where) {
   for (const secret of allSecrets) {
     assert.equal(text.includes(secret), false, `Secret leaked in ${where}`);
   }
-}
-
-async function freePort() {
-  const probe = createNetServer();
-  probe.listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const { port } = probe.address();
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
 }
 
 test('rotate API enforces auth/CSRF/422/502/200 controls and keeps keys write-only across registry and workspace reads', { timeout: 30_000 }, async (t) => {
@@ -81,7 +65,7 @@ test('rotate API enforces auth/CSRF/422/502/200 controls and keeps keys write-on
   });
 
   const orionAuthHeaders = [];
-  const orionServer = createHttpServer((request, response) => {
+  const orionServer = await serveAiService((request, response) => {
     orionAuthHeaders.push(request.headers.authorization);
     request.resume();
     request.on('end', () => {
@@ -89,10 +73,8 @@ test('rotate API enforces auth/CSRF/422/502/200 controls and keeps keys write-on
       response.end(JSON.stringify({ object: 'list', data: [{ id: 'atlas-v2', owned_by: 'orion' }] }));
     });
   });
-  orionServer.listen(0, '127.0.0.1');
-  await once(orionServer, 'listening');
-  t.after(() => new Promise((resolve) => { orionServer.closeAllConnections(); orionServer.close(resolve); }));
-  const serviceOrigin = `http://127.0.0.1:${orionServer.address().port}`;
+  t.after(orionServer.close);
+  const serviceOrigin = orionServer.origin;
 
   Object.assign(process.env, {
     NODE_ENV: 'test',
@@ -255,136 +237,33 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   assertNoSecretLeaks(writtenLogs.join('\n'), 'stdout/stderr logs');
 });
 
-test('SSR /service-ia and workspace routes expose Remplacer la clé controls without leaking secrets', { timeout: 30_000 }, async (t) => {
-  const directory = mkdtempSync(join(tmpdir(), 'gaia-key-rotation-ssr-'));
-  let provider;
-  let orionServer;
-  let tenantServer;
-  t.after(async () => {
-    if (provider && provider.exitCode === null && provider.signalCode === null) {
-      provider.kill();
-      await once(provider, 'exit');
+test('SSR /service-ia and workspace routes expose Remplacer la clé controls without leaking secrets', { timeout: 30_000 }, async () => {
+  await withDisposableConsole({
+    prefix: 'gaia-key-rotation-ssr-',
+    email: 'ssr-rotation@example.invalid',
+    provisionSecret: 'ssr-test-tenant-secret',
+    spaces: [{ slug: 'alpes', name: 'Alpes' }],
+    aiService: { models: [{ id: 'atlas-v2', owned_by: 'orion' }] },
+    rethrow: true,
+    async seed({ env, orionOrigin, checkout }) {
+      execFileSync(process.execPath, ['--input-type=module', '-e', `
+        import { openWorkspaces } from './apps/provider/src/workspaces.ts';
+        import { openAiServices } from './apps/provider/src/ai-services.ts';
+        openWorkspaces();
+        const ai = openAiServices();
+        const srv = ai.declareService(new URLSearchParams({ label: 'Orion', endpoint: ${JSON.stringify(`${orionOrigin}/v1`)} }));
+        ai.registerConnection(srv.id, new URLSearchParams({ label: 'Production', key: ${JSON.stringify(prodInitialKey)} }));
+      `], { cwd: checkout, env });
+    },
+  }, async ({ origin, cookie }) => {
+    const serviceIaHtml = await (await fetch(`${origin}/service-ia`, { headers: { Cookie: cookie } })).text();
+    assert.ok(serviceIaHtml.includes('Remplacer la clé'), 'SSR /service-ia must render Remplacer la clé action');
+    assert.equal(serviceIaHtml.includes('Roter la clé'), false, 'SSR /service-ia must not keep old Roter la clé label');
+    assertNoSecretLeaks(serviceIaHtml, 'SSR /service-ia');
+
+    for (const path of ['/workspaces/alpes/catalogue', '/workspaces/alpes/assignments']) {
+      const html = await (await fetch(`${origin}${path}`, { headers: { Cookie: cookie } })).text();
+      assertNoSecretLeaks(html, `SSR ${path}`);
     }
-    if (orionServer) await new Promise((resolve) => { orionServer.closeAllConnections(); orionServer.close(resolve); });
-    if (tenantServer) await new Promise((resolve) => { tenantServer.closeAllConnections(); tenantServer.close(resolve); });
-    rmSync(directory, { recursive: true, force: true });
   });
-
-  orionServer = createHttpServer((request, response) => {
-    request.resume();
-    request.on('end', () => {
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ object: 'list', data: [{ id: 'atlas-v2', owned_by: 'orion' }] }));
-    });
-  });
-  orionServer.listen(0, '127.0.0.1');
-  await once(orionServer, 'listening');
-  const orionOrigin = `http://127.0.0.1:${orionServer.address().port}`;
-
-  const keyFile = join(directory, 'tenants.key');
-  const certFile = join(directory, 'tenants.crt');
-  execFileSync('openssl', [
-    'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
-    '-subj', '/CN=tenants.localhost', '-addext', 'subjectAltName=DNS:alpes.localhost',
-    '-keyout', keyFile, '-out', certFile,
-  ]);
-  const provisionSecret = 'ssr-test-tenant-secret';
-  tenantServer = createHttpsServer({ key: readFileSync(keyFile), cert: readFileSync(certFile) }, (request, response) => {
-    request.resume();
-    request.on('end', () => {
-      const { pathname } = new URL(request.url, 'https://tenant.invalid');
-      const send = (status, payload) => {
-        response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-        response.end(JSON.stringify(payload));
-      };
-      if (pathname === '/api/inference/routes') return send(200, { routes: [] });
-      if (pathname === '/api/inference/chat-catalogue') return send(200, { descriptions: {}, fallbackOrder: [] });
-      if (/^\/api\/inference\/connections\/[^/]+$/.test(pathname)) {
-        return send(200, { id: pathname.split('/').pop(), label: 'Orion/Production', endpoint: `${orionOrigin}/v1` });
-      }
-      return send(404, { error: 'not_found' });
-    });
-  });
-  tenantServer.listen(0, '127.0.0.1');
-  await once(tenantServer, 'listening');
-  const tenantPort = tenantServer.address().port;
-
-  const localhostHook = join(directory, 'localhost.mjs');
-  writeFileSync(localhostHook, `import dns from 'node:dns';
-const lookup = dns.lookup;
-dns.lookup = function (hostname, options, callback) {
-  if (typeof options === 'function') [callback, options] = [options, {}];
-  if (typeof hostname !== 'string' || !hostname.endsWith('.localhost')) return lookup.call(this, hostname, options, callback);
-  const address = { address: '127.0.0.1', family: 4 };
-  const all = typeof options === 'object' && options?.all;
-  process.nextTick(() => (all ? callback(null, [address]) : callback(null, address.address, address.family)));
-};
-`);
-  const inspectCommand = join(directory, 'inspect.mjs');
-  writeFileSync(inspectCommand, `#!/usr/bin/env node
-const slug = process.argv[3];
-console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost:${tenantPort}', provisionSecret: ${JSON.stringify(provisionSecret)} }));
-`, { mode: 0o700 });
-
-  const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
-  const email = 'ssr-rotation@example.invalid';
-  const password = randomBytes(18).toString('hex');
-  const env = {
-    ...process.env,
-    NODE_ENV: 'test',
-    NEXT_TELEMETRY_DISABLED: '1',
-    PORT: String(port),
-    GAIA_PROVIDER_HOST: '127.0.0.1',
-    GAIA_PROVIDER_ORIGIN: origin,
-    GAIA_PROVIDER_STATE_DIR: directory,
-    GAIA_PROVIDER_STATE_KEY: randomBytes(32).toString('hex'),
-    GAIA_PROVIDER_EMAIL: email,
-    GAIA_PROVIDER_PASSWORD: password,
-    GAIA_TENANT_ORIGIN_SUFFIX: 'localhost',
-    GAIA_PROVISION_COMMAND: inspectCommand,
-    GAIA_AI_SERVICE_TEST_ORIGINS: orionOrigin,
-    NODE_EXTRA_CA_CERTS: certFile,
-  };
-
-  execFileSync(process.execPath, ['--input-type=module', '-e', `
-    import { openWorkspaces } from './apps/provider/src/workspaces.ts';
-    import { openAiServices } from './apps/provider/src/ai-services.ts';
-    openWorkspaces();
-    const ai = openAiServices();
-    const srv = ai.declareService(new URLSearchParams({ label: 'Orion', endpoint: ${JSON.stringify(`${orionOrigin}/v1`)} }));
-    ai.registerConnection(srv.id, new URLSearchParams({ label: 'Production', key: ${JSON.stringify(prodInitialKey)} }));
-  `], { cwd: root, env });
-  const db = new DatabaseSync(join(directory, 'provider.sqlite'));
-  db.prepare("INSERT INTO workspace (slug, name, origin, status) VALUES ('alpes', 'Alpes', ?, 'ready')").run(`https://alpes.localhost:${tenantPort}`);
-  db.close();
-
-  provider = fork(join(root, 'apps/provider/server.mjs'), [], {
-    cwd: root,
-    env,
-    execArgv: ['--import', localhostHook],
-    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-  });
-  await Promise.race([
-    once(provider, 'message').then(([msg]) => assert.equal(msg.type, 'gaia-provider-ready')),
-    once(provider, 'exit').then(([code]) => { throw Error(`Provider exited early (${code})`); }),
-  ]);
-
-  const loginRes = await fetch(`${origin}/api/login`, {
-    method: 'POST',
-    headers: { Origin: origin },
-    body: new URLSearchParams({ email, password }),
-  });
-  assert.equal(loginRes.status, 204);
-  const cookie = loginRes.headers.get('set-cookie').split(';')[0];
-
-  const serviceIaHtml = await (await fetch(`${origin}/service-ia`, { headers: { Cookie: cookie } })).text();
-  assert.ok(serviceIaHtml.includes('Remplacer la clé'), 'SSR /service-ia must render Remplacer la clé action');
-  assert.equal(serviceIaHtml.includes('Roter la clé'), false, 'SSR /service-ia must not keep old Roter la clé label');
-  assertNoSecretLeaks(serviceIaHtml, 'SSR /service-ia');
-
-  for (const path of ['/workspaces/alpes/catalogue', '/workspaces/alpes/assignments']) {
-    const html = await (await fetch(`${origin}${path}`, { headers: { Cookie: cookie } })).text();
-    assertNoSecretLeaks(html, `SSR ${path}`);
-  }
 });
