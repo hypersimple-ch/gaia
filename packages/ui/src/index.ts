@@ -7,6 +7,7 @@ export {
   ActionButton, ActionLink, ActionText, CopyableField, EmailField, FieldFeedback, GaiaCheckbox, GaiaSearchField, GaiaSkeleton, GaiaSpinner, GaiaSwitch, GaiaTextArea, GaiaWorkIndicator,
   PasswordField, ReadOnlyEmail, ReadOnlyField, RefreshButton, SubmitButton,
 } from "./controls";
+export { createCopyController, type CopyControllerOptions, type CopyState } from "./copy-controller";
 export { GaiaColorField } from "./color-field";
 export { GaiaDateField } from "./date-field";
 export { GaiaDisclosure } from "./disclosure";
