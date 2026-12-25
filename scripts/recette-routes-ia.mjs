@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { startProviderRecetteHarness } from './recette-provider-harness.mjs';
+import { withDisposableConsole } from './disposable-console.mjs';
 import { closesOn, keepsUnsavedText } from './recette-unsaved-text.mjs';
 
 // Browser acceptance for ticket #203 against the compiled provider console with an isolated SQLite
@@ -19,18 +19,19 @@ const credits = {
   next: { startsOn: '2027-01-01', endsOn: '2027-02-01', envelope: 12_000 },
 };
 
-const harness = await startProviderRecetteHarness({
+await withDisposableConsole({
   prefix: 'gaia-routes-ia-recipe-',
   email: 'routes-ia-recipe@example.invalid',
   provisionSecret: 'routes-ia-recipe-tenant-secret',
   spaces: [...activeSpaces, blockedSpace],
+  browser: true,
   // `google` is the Google login the espace holds (#354); `gate`, a promise that holds its answers about it while it
   // is pending; `unread` fails its reads, and `unconfirmed` its next change.
   createStore: () => ({
     routes: [], connections: {}, chat: { descriptions: {}, fallbackOrder: [] }, revisionCount: 0,
     google: { google: true, revision: 3 }, gate: undefined, unread: false, unconfirmed: false,
   }),
-  handleOrion(request, response) {
+  aiService(request, response) {
     request.resume();
     request.on('end', () => {
       if (request.method !== 'GET' || request.url !== '/v1/models') {
@@ -75,63 +76,20 @@ const harness = await startProviderRecetteHarness({
       response.end(JSON.stringify({ error: 'unauthorized' }));
     });
   },
-  handleTenant({ store, method, pathname, body, send }) {
-    if (method === 'GET' && pathname === '/api/inference/routes') return send(200, { routes: store.routes });
-    if (method === 'GET' && pathname === '/api/inference/chat-catalogue') return send(200, store.chat);
-    if (method === 'GET' && pathname === '/api/credits/provider') return send(200, credits);
+  routes: {
+    'GET /api/credits/provider': ({ send }) => send(200, credits),
     // The espace refuses to renew its first invitation, already used (#354).
-    if (method === 'POST' && pathname === '/api/invitations/first/reissue') return send(409, { error: 'invitation_closed' });
-    if (pathname === '/api/auth/google/setting') {
-      return void Promise.resolve(store.gate).then(() => {
-        if (method === 'GET') return store.unread ? send(503, { error: 'unavailable' }) : send(200, store.google);
-        if (store.unconfirmed) { store.unconfirmed = false; return send(503, { error: 'unavailable' }); }
-        const change = JSON.parse(body);
-        store.google = { google: change.google, revision: change.revision + 1 };
-        return send(200, store.google);
-      });
-    }
-    const connMatch = /^\/api\/inference\/connections\/([^/]+)$/.exec(pathname);
-    if (method === 'PUT' && connMatch) {
-      const parsed = JSON.parse(body);
-      store.connections[connMatch[1]] = parsed;
-      return send(200, { id: connMatch[1], label: parsed.label, endpoint: parsed.endpoint });
-    }
-    const routeMatch = /^\/api\/inference\/routes\/([^/]+)$/.exec(pathname);
-    if (method === 'PUT' && routeMatch) {
-      const parsed = JSON.parse(body);
-      const existing = store.routes.find(route => route.id === routeMatch[1]);
-      if (parsed.expectedRevision !== undefined && (!existing || existing.revision !== parsed.expectedRevision)) {
-        return send(409, { error: 'revision_conflict' });
-      }
-      store.revisionCount += 1;
-      const applied = {
-        id: routeMatch[1],
-        connectionId: parsed.connectionId,
-        model: parsed.model,
-        usage: parsed.usage,
-        name: parsed.name,
-        inputCreditsPerMillion: parsed.inputCreditsPerMillion,
-        outputCreditsPerMillion: parsed.outputCreditsPerMillion,
-        ...(parsed.contextWindow !== undefined ? { contextWindow: parsed.contextWindow } : {}),
-        ...(parsed.maxOutputTokens !== undefined ? { maxOutputTokens: parsed.maxOutputTokens } : {}),
-        revision: `rev-${store.revisionCount}`,
-        ...(parsed.approve && parsed.approvedBy ? { approvedBy: parsed.approvedBy, approvedAt: new Date().toISOString() } : {}),
-        createdAt: existing?.createdAt ?? new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      store.routes = [...store.routes.filter(route => route.id !== applied.id), applied];
-      return send(200, applied);
-    }
-    if (method === 'PUT' && pathname === '/api/inference/chat-catalogue') {
-      store.chat = JSON.parse(body);
-      return send(200, store.chat);
-    }
-    return send(404, { error: 'not_found' });
+    'POST /api/invitations/first/reissue': ({ send }) => send(409, { error: 'invitation_closed' }),
+    'GET /api/auth/google/setting': ({ store, send }) => void Promise.resolve(store.gate)
+      .then(() => (store.unread ? send(503, { error: 'unavailable' }) : send(200, store.google))),
+    'PUT /api/auth/google/setting': ({ store, body, send }) => void Promise.resolve(store.gate).then(() => {
+      if (store.unconfirmed) { store.unconfirmed = false; return send(503, { error: 'unavailable' }); }
+      const change = JSON.parse(body);
+      store.google = { google: change.google, revision: change.revision + 1 };
+      return send(200, store.google);
+    }),
   },
-});
-
-try {
-  const { origin, orionOrigin, tenantState, page } = harness;
+}, async ({ origin, orionOrigin, tenantState, page }) => {
   const hydrated = async locator => page.waitForFunction(element => Object.keys(element).some(key => key.startsWith('__reactProps$')), await locator.elementHandle());
   const focusOn = async locator => page.waitForFunction(element => element === document.activeElement, await locator.elementHandle());
   const background = locator => locator.evaluate(element => getComputedStyle(element).backgroundColor);
@@ -681,6 +639,4 @@ try {
   assert.equal(blockedContent.includes(essaisKey), false);
 
   console.log('OK : Routes IA (#203) — Accès relu par un seul ⟳ et « Réessayer » après une modification non confirmée (#354), redirection /assignments, Crédits IA sans erreur du navigateur (#352), lignes par route & Non affectée, Orion/Production vs Essais, portée Alpes uniquement, erreur 409 visible, textes tapés gardés dans les deux dialogues d’affectation et leur aperçu (#344), refus des réglages du chat sous leur groupe (#315), « Réessayer » après un enregistrement non confirmé (#354), aller-retour Service IA, retour Espaces filtré et espace bloqué.');
-} finally {
-  await harness.close();
-}
+});

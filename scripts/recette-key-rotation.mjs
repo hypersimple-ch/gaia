@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { startProviderRecetteHarness } from './recette-provider-harness.mjs';
+import { withDisposableConsole } from './disposable-console.mjs';
 import { closesOn, keepsUnsavedText, openKeptPage } from './recette-unsaved-text.mjs';
 
 // Browser acceptance for ticket #204: key replacement in Service IA with explicit inter-space scope,
@@ -19,7 +19,7 @@ function assertNoKeyLeak(text, where) {
 }
 
 const orionAuthLog = [];
-const harness = await startProviderRecetteHarness({
+await withDisposableConsole({
   prefix: 'gaia-key-rotation-recipe-',
   email: 'key-rotation-recipe@example.invalid',
   provisionSecret: 'key-rotation-recipe-tenant-secret',
@@ -27,8 +27,9 @@ const harness = await startProviderRecetteHarness({
     { slug: 'alpes', name: 'Alpes' },
     { slug: 'jura', name: 'Jura' },
   ],
-  createStore: () => ({ routes: [], connections: {}, pushedKeys: {}, chat: { descriptions: {}, fallbackOrder: [] } }),
-  handleOrion(request, response) {
+  browser: true,
+  restoresPages: true,
+  aiService(request, response) {
     request.resume();
     request.on('end', () => {
       if (request.method !== 'GET' || request.url !== '/v1/models') {
@@ -74,30 +75,7 @@ const harness = await startProviderRecetteHarness({
       response.end(JSON.stringify({ error: 'unauthorized' }));
     });
   },
-  handleTenant({ store, method, pathname, body, send }) {
-    if (method === 'GET' && pathname === '/api/inference/routes') return send(200, { routes: store.routes });
-    if (method === 'GET' && pathname === '/api/inference/chat-catalogue') return send(200, store.chat);
-    const connMatch = /^\/api\/inference\/connections\/([^/]+)$/.exec(pathname);
-    if (method === 'PUT' && connMatch) {
-      const parsed = JSON.parse(body);
-      store.connections[connMatch[1]] = parsed;
-      (store.pushedKeys[connMatch[1]] ??= []).push(parsed.key);
-      return send(200, { id: connMatch[1], label: parsed.label, endpoint: parsed.endpoint });
-    }
-    const routeMatch = /^\/api\/inference\/routes\/([^/]+)$/.exec(pathname);
-    if (method === 'PUT' && routeMatch) {
-      const parsed = JSON.parse(body);
-      const applied = { id: routeMatch[1], ...parsed, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-      store.routes = [...store.routes.filter(route => route.id !== applied.id), applied];
-      return send(200, applied);
-    }
-    return send(404, { error: 'not_found' });
-  },
-  restoresPages: true,
-});
-
-try {
-  const { origin, orionOrigin, tenantState, page } = harness;
+}, async ({ origin, orionOrigin, tenantState, page }) => {
 
   // Track any POST to /api/ai-services/connections/rotate.
   let rotateRequests = 0;
@@ -278,6 +256,4 @@ try {
   assertNoKeyLeak(catalogueSsr, 'SSR /workspaces/alpes/catalogue');
 
   console.log('OK : recette #204 remplacement de clé (portée inter-espaces Alpes/Jura, Essais sans espace, annulation sans effet, clé tapée gardée et oubliée d’une page quittée (#344), 422, push réel, découverte avec nouvelle clé, écriture seule).');
-} finally {
-  await harness.close();
-}
+});
