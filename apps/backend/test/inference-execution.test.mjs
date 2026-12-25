@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import { tenantApp } from '../dist/app.js';
-import { createStepLanguageModel, privateChat } from '../dist/chat.js';
+import { privateChat } from '../dist/chat.js';
 import { creditsStore } from '../dist/credits.js';
 import { InferenceError, inferenceStore } from '../dist/inference.js';
 import { migrate } from '../dist/migrate.js';
@@ -90,8 +90,13 @@ test('executeStep records usage under route.name in admin byModel while keeping 
     userId, usage: 'chat', routeId: 'route-fast',
     body: { stream: true, messages: [{ role: 'user', content: 'Salut' }] },
   });
+  assert.equal('key' in fastStep.route, false);
+  assert.equal('secret' in fastStep.route, false);
+  assert.equal(JSON.stringify(fastStep.route).includes('cle-de-test-B-1-0123456789'), false);
   await fastStep.response.text();
   const fastSettled = await fastStep.settled;
+  assert.equal('key' in fastSettled.route, false);
+  assert.equal('secret' in fastSettled.route, false);
   assert.equal(fastSettled.charged, 10);
 
   const ecoStep = await inference.executeStep({
@@ -443,8 +448,8 @@ test('in-process tenantApp + privateChat with in-memory transport bills by displ
   assert.match(stopped.messages.at(-1).text, /Texte partiel conservé\./);
 });
 
-test('resolve exposes stored contextWindow and maxOutputTokens, pushRoute rejects non-finite/non-positive limits, and migrateInferenceRouteLimits is idempotent', { skip: !databaseUrl }, async t => {
-  const { db, inference } = await setupSpace(t, { async send() { throw new Error('unused'); } });
+test('admitChatTurn exposes stored contextWindow and maxOutputTokens without keys, pushRoute rejects non-finite/non-positive limits, and migrateInferenceRouteLimits is idempotent', { skip: !databaseUrl }, async t => {
+  const { db, userId, inference } = await setupSpace(t, { async send() { throw new Error('unused'); } });
 
   assert.equal(typeof await inference.pushConnection('conn-limits', {
     label: 'Limits', endpoint: 'https://service-a.example.test/v1', key: 'cle-de-test-A-1-0123456789',
@@ -475,22 +480,46 @@ test('resolve exposes stored contextWindow and maxOutputTokens, pushRoute reject
     contextWindow: 262_144, maxOutputTokens: 8_192,
   });
   assert.equal(typeof withLimits, 'object');
-  const resolvedWith = await inference.resolve('route-with-limits');
-  assert.equal(resolvedWith.contextWindow, 262_144);
-  assert.equal(resolvedWith.maxOutputTokens, 8_192);
+  const admittedWith = await inference.admitChatTurn({
+    userId,
+    requestedModel: 'route-with-limits',
+    systemInstructions: 'Test',
+    currentRequest: 'Bonjour',
+    history: [],
+  });
+  assert.equal(admittedWith.ok, true);
+  assert.equal(admittedWith.admission.route.contextWindow, 262_144);
+  assert.equal(admittedWith.admission.route.maxOutputTokens, 8_192);
+  assert.equal('key' in admittedWith.admission.route, false);
+  assert.equal('secret' in admittedWith.admission.route, false);
 
   const withoutLimits = await inference.pushRoute('route-no-limits', {
     connectionId: 'conn-limits', model: 'beta-v3', usage: 'chat', name: 'Beta',
     inputCreditsPerMillion: 100, outputCreditsPerMillion: 200,
   });
   assert.equal(typeof withoutLimits, 'object');
-  const resolvedWithout = await inference.resolve('route-no-limits');
-  assert.equal(Object.hasOwn(resolvedWithout, 'contextWindow'), false);
-  assert.equal(Object.hasOwn(resolvedWithout, 'maxOutputTokens'), false);
+  const admittedWithout = await inference.admitChatTurn({
+    userId,
+    requestedModel: 'route-no-limits',
+    systemInstructions: 'Test',
+    currentRequest: 'Bonjour',
+    history: [],
+  });
+  assert.equal(admittedWithout.ok, true);
+  assert.equal(Object.hasOwn(admittedWithout.admission.route, 'contextWindow'), false);
+  assert.equal(Object.hasOwn(admittedWithout.admission.route, 'maxOutputTokens'), false);
 
   // Idempotent on fresh DB (already migrated): running migrate() again succeeds and keeps limits.
   await migrate(db, origin, instanceSecret);
-  assert.equal((await inference.resolve('route-with-limits')).contextWindow, 262_144);
+  const reAdmitted = await inference.admitChatTurn({
+    userId,
+    requestedModel: 'route-with-limits',
+    systemInstructions: 'Test',
+    currentRequest: 'Bonjour',
+    history: [],
+  });
+  assert.equal(reAdmitted.ok, true);
+  assert.equal(reAdmitted.admission.route.contextWindow, 262_144);
 
   // Idempotent on a pre-existing database lacking 'inference-route-limits' and its columns.
   await sql`alter table gaia_inference_route drop column context_window, drop column max_output_tokens`.execute(db);
@@ -511,7 +540,7 @@ test('resolve exposes stored contextWindow and maxOutputTokens, pushRoute reject
   );
 });
 
-test('createStepLanguageModel classifies post-exhaustion subsequent step as credits_exhausted without another transport call', { skip: !databaseUrl }, async t => {
+test('createStepModel classifies post-exhaustion subsequent step as credits_exhausted without another transport call', { skip: !databaseUrl }, async t => {
   let transportCalls = 0;
   const transport = {
     async send(req) {
@@ -541,27 +570,19 @@ test('createStepLanguageModel classifies post-exhaustion subsequent step as cred
     inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 1_000_000,
   }), 'object');
 
-  const settlements = [];
-  const errors = [];
-  let attempted = 0;
   const controller = new AbortController();
-  const model = createStepLanguageModel(inference, {
+  const handle = inference.createStepModel({
     name: 'gaia-inference',
     userId,
     usage: 'chat',
     routeId: 'route-alpha',
     initialFallback: false,
-    stepAbortSignal: controller.signal,
-    onAttempt: () => {},
+    signal: controller.signal,
     onDisable: () => controller.abort(),
-    onSettled: () => {},
-    recordSettlement: (settled) => settlements.push(settled),
-    setLastError: (error) => errors.push(error),
-    setAttempted: () => { attempted++; },
   });
 
   // Step 1 produces partial output and exhausts the 10-credit limit.
-  const step1 = await model.doStream({
+  const step1 = await handle.model.doStream({
     prompt: [{ role: 'user', content: [{ type: 'text', text: 'Multi-étape' }] }],
   });
   let text1 = '';
@@ -569,12 +590,12 @@ test('createStepLanguageModel classifies post-exhaustion subsequent step as cred
     if (part.type === 'text-delta') text1 += part.delta;
   }
   assert.equal(text1, 'Étape 1 partielle.');
-  const settled1 = await settlements[0];
-  assert.equal(settled1.exhausted, true);
+  const settled = await handle.waitForSettlements();
+  assert.equal(settled[0].exhausted, true);
 
   // Step 2 is blocked by exhaustion and must record InferenceError('credits_exhausted'), not a generic Error.
   await assert.rejects(
-    () => model.doStream({
+    () => handle.model.doStream({
       prompt: [
         { role: 'user', content: [{ type: 'text', text: 'Multi-étape' }] },
         { role: 'assistant', content: [{ type: 'text', text: 'Étape 1 partielle.' }] },
@@ -583,7 +604,6 @@ test('createStepLanguageModel classifies post-exhaustion subsequent step as cred
     err => err instanceof InferenceError && err.kind === 'credits_exhausted',
   );
   assert.equal(transportCalls, 1);
-  assert.equal(attempted, 1);
-  assert.equal(errors.length, 1);
-  assert.ok(errors[0] instanceof InferenceError && errors[0].kind === 'credits_exhausted');
+  assert.equal(handle.attempted, true);
+  assert.ok(handle.lastError instanceof InferenceError && handle.lastError.kind === 'credits_exhausted');
 });

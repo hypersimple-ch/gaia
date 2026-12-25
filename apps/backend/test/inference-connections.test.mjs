@@ -207,9 +207,9 @@ test('a key is only ever sent to the declared endpoint of its connection', { ski
   assert.equal(reportedModelIs({ model: 'alpha-v2' }, undefined), false);
 
   // An unknown route resolves to nothing; a key of another instance cannot read this instance's keys.
-  await assert.rejects(() => store.resolve('route-inconnue'), error => error instanceof InferenceError && error.kind === 'not_found');
+  await assert.rejects(() => store.send('route-inconnue', `${service.origin}/v1/models`), error => error instanceof InferenceError && error.kind === 'not_found');
   const foreign = inferenceStore(db, 'un-autre-secret-de-l-instance-32-caracteres');
-  await assert.rejects(() => foreign.resolve(routeId), error => error instanceof InferenceError && error.kind === 'key_unreadable');
+  await assert.rejects(() => foreign.send(routeId, `${service.origin}/v1/models`), error => error instanceof InferenceError && error.kind === 'key_unreadable');
 
   for (const text of written) for (const key of everyKey) assert.ok(!text.includes(key), `la clé ${key} est journalisée`);
 });

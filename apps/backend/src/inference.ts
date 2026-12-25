@@ -15,7 +15,16 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import { writtenNumber } from '@gaia/provisioning/format';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { z } from 'zod';
-import { estimateOpenAIMessagesTokens, estimateTextTokens, resolveContextBudget } from './conversation-context.js';
+import {
+  type CondensationCheckpoint,
+  type ConversationMessage,
+  estimateOpenAIMessagesTokens,
+  estimateTextTokens,
+  planConversationContext,
+  type PlanConversationContextResult,
+  resolveContextBudget,
+} from './conversation-context.js';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { CreditsStore } from './credits.js';
 import type { TenantDatabase } from './store.js';
 
@@ -29,28 +38,40 @@ export type InferenceConnection = { id: string; label: string; endpoint: string;
 export type InferenceUsage = 'chat' | 'condensation' | 'memory';
 export const singletonUsages: readonly InferenceUsage[] = ['condensation', 'memory'];
 export type InferenceRoute = { id: string; connectionId: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; contextWindow?: number; maxOutputTokens?: number; revision: string; approvedBy?: string; approvedAt?: string; createdAt: string; updatedAt: string };
-// What one authorized request needs, and nothing else: the key exists only for the call that sends it.
-export type ResolvedRoute = { id: string; connectionId: string; connectionLabel: string; endpoint: string; key: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; contextWindow?: number; maxOutputTokens?: number };
+// Public route metadata without secret credentials: decrypted keys never cross out of inference.ts.
+export type RouteMetadata = {
+  id: string;
+  connectionId: string;
+  connectionLabel: string;
+  endpoint: string;
+  model: string;
+  usage: InferenceUsage;
+  name: string;
+  inputCreditsPerMillion: number;
+  outputCreditsPerMillion: number;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+};
 // The conversational settings of the chat assignments of an espace (ticket #213): a description per
 // assignment, the default chat assignment and the order of the conversational reserves, all by route id.
 // « Good » and « Fast » are free operator-chosen names, never automatic routing roles.
 export type ChatCatalogueSettings = { descriptions: Record<string, string>; defaultRouteId?: string; fallbackOrder: string[] };
 export type ModelTrace = { id: string; name: string; gateway: string; provider: string; model: string; inputCredits: number; outputCredits: number; inputCreditsPerMillion?: number; outputCreditsPerMillion?: number; generationId?: string; connectionId?: string; connectionLabel?: string };
 
-export function routeTrace(resolved: ResolvedRoute, generationId?: string): ModelTrace {
+export function routeTrace(route: RouteMetadata, generationId?: string): ModelTrace {
   return {
-    id: resolved.id,
-    name: resolved.name,
+    id: route.id,
+    name: route.name,
     gateway: 'stored',
     provider: 'stored',
-    model: resolved.model,
+    model: route.model,
     inputCredits: 0,
     outputCredits: 0,
-    inputCreditsPerMillion: resolved.inputCreditsPerMillion,
-    outputCreditsPerMillion: resolved.outputCreditsPerMillion,
+    inputCreditsPerMillion: route.inputCreditsPerMillion,
+    outputCreditsPerMillion: route.outputCreditsPerMillion,
     ...(generationId ? { generationId } : {}),
-    connectionId: resolved.connectionId,
-    connectionLabel: resolved.connectionLabel,
+    connectionId: route.connectionId,
+    connectionLabel: route.connectionLabel,
   };
 }
 export type ChatModelOption = { id: string; name: string; description: string; default: boolean; relativeCost: string; costUnit: 'million' };
@@ -72,14 +93,14 @@ export interface InferenceTransport {
 export type StepAttempt = {
   eventId: string;
   trace: ModelTrace;
-  route: ResolvedRoute;
+  route: RouteMetadata;
   fallback: boolean;
   cycleId: string;
 };
 
 export type StepSettlement = {
   eventId: string;
-  route: ResolvedRoute;
+  route: RouteMetadata;
   trace: ModelTrace;
   fallback: boolean;
   cycleId: string;
@@ -105,7 +126,7 @@ export type ExecuteStepOptions = {
   body: Record<string, unknown>;
   headers?: Record<string, string>;
   signal?: AbortSignal;
-  buildBody?: (route: ResolvedRoute, fallback: boolean) => Record<string, unknown>;
+  buildBody?: (route: RouteMetadata, fallback: boolean) => Record<string, unknown>;
   onAttempt?: (attempt: StepAttempt) => void | Promise<void>;
   onDisable?: () => void;
   onSettled?: (settlement: StepSettlement) => void;
@@ -113,12 +134,55 @@ export type ExecuteStepOptions = {
 
 export type ExecuteStepResult = {
   eventId: string;
-  route: ResolvedRoute;
+  route: RouteMetadata;
   trace: ModelTrace;
   fallback: boolean;
   cycleId: string;
   response: Response;
   settled: Promise<StepSettlement>;
+};
+
+export type AdmitChatTurnInput = {
+  userId: string;
+  requestedModel?: string;
+  systemInstructions: string;
+  currentRequest: string;
+  history: ConversationMessage[];
+  checkpoint?: CondensationCheckpoint;
+};
+
+export type AdmittedChatTurn = {
+  primary?: RouteMetadata;
+  knownPreference?: { id: string; routeId: string };
+  route: RouteMetadata;
+  auxiliary?: RouteMetadata;
+  plan: Extract<PlanConversationContextResult, { ok: true }>;
+};
+
+export type AdmitChatTurnResult =
+  | { ok: true; admission: AdmittedChatTurn }
+  | { ok: false; status: 'limited' | 'unavailable' | 'context_incompatible'; resetPreference: boolean };
+
+export type CreateStepModelOptions = {
+  name: string;
+  userId: string;
+  usage: InferenceUsage;
+  routeId: string;
+  initialFallback?: boolean;
+  signal: AbortSignal;
+  blockAfterAnySettlement?: boolean;
+  onAttempt?: (attempt: StepAttempt) => void | Promise<void>;
+  onDisable?: () => void;
+  onSettled?: (settlement: StepSettlement) => void;
+};
+
+export type StepModelHandle = {
+  model: ReturnType<ReturnType<typeof createOpenAICompatible>['chatModel']>;
+  readonly attempted: boolean;
+  readonly activeAttempt: StepAttempt | undefined;
+  readonly lastError: InferenceError | undefined;
+  readonly lastSettlement: StepSettlement | undefined;
+  waitForSettlements(): Promise<StepSettlement[]>;
 };
 
 export class InferenceError extends Error {
@@ -245,17 +309,12 @@ export interface InferenceStore {
   chatSettings(): Promise<ChatCatalogueSettings>;
   pushChatSettings(value: unknown): Promise<ChatCatalogueSettings | 'invalid_request'>;
   chatModels(): Promise<{ models: ChatModelOption[] }>;
-  selectChatRoute(id?: string): Promise<InferenceRoute | undefined>;
-  selectCondensationRoute(): Promise<InferenceRoute | undefined>;
-  selectMemoryRoute(): Promise<InferenceRoute | undefined>;
-  knownPreference(id?: string): Promise<{ id: string; routeId: string } | undefined>;
-  fallbackRoutes(excludedRouteIds: string | string[]): Promise<InferenceRoute[]>;
-  // Endpoint, key and model id of a route, read from what is stored: nothing here comes from a
-  // deployment constant.
-  resolve(routeId: string): Promise<ResolvedRoute>;
+  // Check credits, select route/fallback candidates, and plan the conversation context without unsealing keys.
+  admitChatTurn(input: AdmitChatTurnInput): Promise<AdmitChatTurnResult>;
   // The only way a key leaves this instance, to the declared endpoint of its connection.
   send(routeId: string, target: string, init?: { method?: string; body?: string; headers?: Record<string, string>; signal?: AbortSignal }): Promise<Response>;
   executeStep(options: ExecuteStepOptions): Promise<ExecuteStepResult>;
+  createStepModel(options: CreateStepModelOptions): StepModelHandle;
 }
 
 export function inferenceStore(
@@ -300,9 +359,18 @@ export function inferenceStore(
       ...(row.approved_at ? { approvedAt: row.approved_at.toISOString() } : {}),
       createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(),
     });
-  // Endpoint, key and model id of a route, read from what is stored: nothing here comes from a
-  // deployment constant.
-  async function resolve(routeId: string): Promise<ResolvedRoute> {
+  // Internal route record keeping the encrypted secret sealed until transport.send() is called.
+  type SealedRoute = { metadata: RouteMetadata; secret: Buffer };
+
+  function unsealOrThrow(connectionId: string, secret: Buffer): string {
+    try {
+      return unseal(connectionId, secret);
+    } catch {
+      throw new InferenceError('La clé de cette connexion est illisible. Vérifiez le secret de l’instance.', 'key_unreadable');
+    }
+  }
+
+  async function readSealedRoute(routeId: string): Promise<SealedRoute> {
     const rows = await sql<RouteRow & { label: string; endpoint: string; disabled_at: Date | null; secret: Buffer }>`
       select route.id, route.connection_id, route.model, route.usage, route.name, route.input_credits_per_million, route.output_credits_per_million,
         route.context_window, route.max_output_tokens, connection.label, connection.endpoint, connection.disabled_at, connection.secret
@@ -311,19 +379,52 @@ export function inferenceStore(
     const row = rows.rows[0];
     if (!row) throw new InferenceError('Cette route IA est introuvable.', 'not_found');
     if (row.disabled_at) throw new InferenceError('Cette connexion d’inférence est désactivée.', 'connection_disabled');
-    let secret: string;
-    try {
-      secret = unseal(row.connection_id, row.secret);
-    } catch {
-      throw new InferenceError('La clé de cette connexion est illisible. Vérifiez le secret de l’instance.', 'key_unreadable');
-    }
     return {
-      id: row.id, connectionId: row.connection_id, connectionLabel: row.label, endpoint: row.endpoint, key: secret,
-      model: row.model, usage: row.usage, name: row.name,
-      inputCreditsPerMillion: row.input_credits_per_million, outputCreditsPerMillion: row.output_credits_per_million,
-      ...(row.context_window !== null ? { contextWindow: row.context_window } : {}),
-      ...(row.max_output_tokens !== null ? { maxOutputTokens: row.max_output_tokens } : {}),
+      metadata: {
+        id: row.id,
+        connectionId: row.connection_id,
+        connectionLabel: row.label,
+        endpoint: row.endpoint,
+        model: row.model,
+        usage: row.usage,
+        name: row.name,
+        inputCreditsPerMillion: row.input_credits_per_million,
+        outputCreditsPerMillion: row.output_credits_per_million,
+        ...(row.context_window !== null ? { contextWindow: row.context_window } : {}),
+        ...(row.max_output_tokens !== null ? { maxOutputTokens: row.max_output_tokens } : {}),
+      },
+      secret: row.secret,
     };
+  }
+
+  async function selectChatRoute(id?: string): Promise<InferenceRoute | undefined> {
+    const stored = await storedChatRoutes();
+    if (!stored.length) return undefined;
+    const settings = await readChatSettings();
+    return id === undefined
+      ? stored.find(candidate => candidate.id === settings.defaultRouteId) ?? stored[0]
+      : stored.find(candidate => candidate.id === id);
+  }
+
+  async function knownPreference(id?: string): Promise<{ id: string; routeId: string } | undefined> {
+    if (!id) return undefined;
+    const nonChat = await sql<{ id: string }>`select id from gaia_inference_route where id = ${id} and usage in ('condensation', 'memory')`.execute(database);
+    if (nonChat.rows.length) return undefined;
+    const attempted = await sql<{ id: string }>`select trace->>'id' as id from gaia_chat.model_attempt where trace->>'id' = ${id} limit 1`.execute(database);
+    return attempted.rows[0] ? { id, routeId: id } : undefined;
+  }
+
+  async function fallbackRoutes(excludedRouteIds: string | string[]): Promise<InferenceRoute[]> {
+    const excluded = new Set(Array.isArray(excludedRouteIds) ? excludedRouteIds : [excludedRouteIds]);
+    const stored = await storedChatRoutes();
+    if (!stored.length) return [];
+    const settings = await readChatSettings();
+    const eligible: InferenceRoute[] = [];
+    for (const id of settings.fallbackOrder) {
+      const assignment = stored.find(candidate => candidate.id === id);
+      if (assignment && !excluded.has(assignment.id)) eligible.push(assignment);
+    }
+    return eligible;
   }
   type ActiveCall = { controller: AbortController; onDisable?: () => void };
   const activeRequests = new Map<string, Set<ActiveCall>>();
@@ -362,6 +463,319 @@ export function inferenceStore(
     await sql`update gaia_chat.model_attempt set generation_id = ${receipt.generationId ?? null}, reported_model = ${receipt.reportedModel ?? null} where id = ${eventId}::uuid`.execute(database);
   }
 
+
+  async function executeStep(stepOptions: ExecuteStepOptions): Promise<ExecuteStepResult> {
+    if (!credits) throw new Error('creditsStore is required for executeStep');
+    const excluded = new Set(stepOptions.excludedRouteIds ?? []);
+    const hasTools = Array.isArray(stepOptions.body.tools) && stepOptions.body.tools.length > 0;
+    const hasToolMessages = Array.isArray(stepOptions.body.messages) &&
+      stepOptions.body.messages.some(message => typeof message === 'object' && message !== null && (message as { role?: unknown }).role === 'tool');
+    const canFallback = stepOptions.usage === 'chat' && !hasTools && !hasToolMessages;
+    const candidates: Array<{ route: InferenceRoute; fallback: boolean }> = [];
+
+    if (stepOptions.usage === 'condensation' || stepOptions.usage === 'memory') {
+      const singleton = await storedSingletonRoute(stepOptions.usage);
+      if (!singleton || (stepOptions.routeId && singleton.id !== stepOptions.routeId) || excluded.has(singleton.id)) {
+        throw new InferenceError('Cette route IA est introuvable.', 'not_found');
+      }
+      candidates.push({ route: singleton, fallback: false });
+    } else {
+      const stored = await storedChatRoutes();
+      const settings = await readChatSettings();
+      if (stepOptions.startFromFallback) {
+        for (const id of settings.fallbackOrder) {
+          const candidate = stored.find(item => item.id === id);
+          if (candidate && !excluded.has(candidate.id)) candidates.push({ route: candidate, fallback: true });
+        }
+        if (!candidates.length) throw new InferenceError('Aucune route IA de secours disponible.', 'unavailable');
+      } else {
+        const primary = stepOptions.routeId
+          ? stored.find(item => item.id === stepOptions.routeId)
+          : (stored.find(item => item.id === settings.defaultRouteId) ?? stored[0]);
+        if (!primary || excluded.has(primary.id)) {
+          throw new InferenceError('Cette route IA est introuvable.', 'not_found');
+        }
+        candidates.push({ route: primary, fallback: Boolean(stepOptions.initialFallback) });
+        if (canFallback) {
+          for (const id of settings.fallbackOrder) {
+            const candidate = stored.find(item => item.id === id);
+            if (candidate && candidate.id !== primary.id && !excluded.has(candidate.id)) {
+              candidates.push({ route: candidate, fallback: true });
+            }
+          }
+        }
+      }
+    }
+
+    const targetPath = stepOptions.path ?? '/chat/completions';
+    const normalizedPath = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
+    const isConnectionDisabled = (signal: AbortSignal) =>
+      signal.aborted && signal.reason instanceof InferenceError && signal.reason.kind === 'connection_disabled';
+
+    for (let index = 0; index < candidates.length; index++) {
+      const { route: candidate, fallback } = candidates[index];
+      const hasMore = index < candidates.length - 1;
+      if (stepOptions.signal?.aborted) throw stepOptions.signal.reason;
+
+      let sealed: SealedRoute;
+      try {
+        sealed = await readSealedRoute(candidate.id);
+      } catch (error) {
+        if (error instanceof InferenceError && (error.kind === 'not_found' || error.kind === 'connection_disabled')) {
+          if ((fallback || stepOptions.startFromFallback) && hasMore) continue;
+        }
+        throw error;
+      }
+      const routeMeta = sealed.metadata;
+
+      const outgoingBody = stepOptions.buildBody
+        ? stepOptions.buildBody(routeMeta, fallback)
+        : { ...stepOptions.body, model: routeMeta.model };
+      const encodedBody = JSON.stringify(outgoingBody);
+      const routeBudget = resolveContextBudget({
+        contextWindow: routeMeta.contextWindow,
+        maxOutputTokens: routeMeta.maxOutputTokens,
+      });
+      const requiredTokens = Array.isArray(outgoingBody.messages)
+        ? estimateOpenAIMessagesTokens(outgoingBody.messages)
+        : estimateTextTokens(encodedBody);
+      if (routeBudget.inputBudget <= 0 || requiredTokens > routeBudget.inputBudget) {
+        if (canFallback && !fallback && hasMore) continue;
+        throw new InferenceError('Le contexte dépasse la capacité de la route autorisée.', 'context_incompatible');
+      }
+
+      const creditStep = await credits.startStep(stepOptions.userId);
+      if (!creditStep) {
+        throw new InferenceError('Crédits IA épuisés.', 'credits_exhausted');
+      }
+
+      const eventId = randomUUID();
+      const trace = routeTrace(routeMeta);
+      await recordModelAttempt(eventId, { ...trace, usage: stepOptions.usage });
+      await stepOptions.onAttempt?.({ eventId, trace, route: routeMeta, fallback, cycleId: creditStep.cycleId });
+      if (stepOptions.signal?.aborted) throw stepOptions.signal.reason;
+
+      const target = `${routeMeta.endpoint}${normalizedPath}`;
+      if (!withinEndpoint(routeMeta.endpoint, target)) {
+        throw new InferenceError('Destination refusée : la clé n’est envoyée qu’à l’endpoint déclaré de la connexion.', 'destination_refused');
+      }
+
+      const callController = new AbortController();
+      const unregister = registerActiveCall(routeMeta.connectionId, { controller: callController, onDisable: stepOptions.onDisable });
+      const signal = stepOptions.signal ? AbortSignal.any([callController.signal, stepOptions.signal]) : callController.signal;
+
+      const apiKey = unsealOrThrow(routeMeta.connectionId, sealed.secret);
+      let response: Response;
+      try {
+        response = await transport.send({
+          endpoint: routeMeta.endpoint,
+          key: apiKey,
+          target,
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...stepOptions.headers },
+          body: encodedBody,
+          signal,
+        });
+      } catch (error) {
+        unregister();
+        if (isConnectionDisabled(callController.signal)) throw callController.signal.reason;
+        if (stepOptions.signal?.aborted) throw error;
+        if (canFallback && hasMore) continue;
+        throw error;
+      }
+
+      if (stepOptions.usage === 'chat' && response.status === 404 && response.headers.get('content-type')?.includes('application/json')) {
+        const errorBody = await response.clone().json().catch(() => undefined);
+        const certifiedRefusal = errorBody?.error?.code === 404 &&
+          errorBody.error.message === `No endpoints found for ${routeMeta.model}.` &&
+          Object.keys(errorBody).every(k => k === 'error' || k === 'user_id') &&
+          Object.keys(errorBody.error).every(k => k === 'code' || k === 'message');
+        if (certifiedRefusal) {
+          unregister();
+          await response.body?.cancel().catch(() => {});
+          if (canFallback && !fallback && !stepOptions.signal?.aborted && !callController.signal.aborted && hasMore) continue;
+          throw new InferenceError('Aucune route IA disponible pour ce modèle.', 'unavailable');
+        }
+      }
+
+      if (canFallback && (response.status === 429 || response.status >= 500) &&
+        !stepOptions.signal?.aborted && !callController.signal.aborted && hasMore) {
+        unregister();
+        await response.body?.cancel().catch(() => {});
+        continue;
+      }
+
+      if (!response.ok || !response.body) {
+        unregister();
+        const settlement: StepSettlement = {
+          eventId, route: routeMeta, trace, fallback, cycleId: creditStep.cycleId,
+          weightedMicrocredits: 0, charged: 0, exhausted: false, substituted: false,
+          aborted: false, connectionDisabled: false, technicalFailure: true,
+        };
+        stepOptions.onSettled?.(settlement);
+        return { eventId, route: routeMeta, trace, fallback, cycleId: creditStep.cycleId, response, settled: Promise.resolve(settlement) };
+      }
+
+      const billedModelName = routeMeta.name.trim() || routeMeta.model;
+
+      if (!response.headers.get('content-type')?.includes('text/event-stream')) {
+        unregister();
+        const event = await response.clone().json().catch(() => undefined);
+        const generationId = typeof event?.id === 'string' ? event.id : undefined;
+        const reportedModel = typeof event?.model === 'string' ? event.model : undefined;
+        await recordModelReceipt(eventId, { generationId, reportedModel }).catch(() => {});
+        if (!reportedModelIs(routeMeta, event?.model)) {
+          throw new InferenceError('Le service IA a retourné un modèle non approuvé.', 'model_substituted');
+        }
+        const weightedMicrocredits = weightedUsage(event?.usage?.prompt_tokens, event?.usage?.completion_tokens, routeMeta);
+        const debit = weightedMicrocredits > 0
+          ? await credits.recordUsage(creditStep, { id: eventId, model: billedModelName, weightedMicrocredits })
+          : { charged: 0, exhausted: false };
+        const settledTrace = routeTrace(routeMeta, generationId);
+        const settlement: StepSettlement = {
+          eventId, route: routeMeta, trace: settledTrace, fallback, cycleId: creditStep.cycleId,
+          generationId, reportedModel, weightedMicrocredits, charged: debit.charged, exhausted: debit.exhausted,
+          substituted: false, aborted: false, connectionDisabled: false, technicalFailure: false,
+        };
+        stepOptions.onSettled?.(settlement);
+        return { eventId, route: routeMeta, trace: settledTrace, fallback, cycleId: creditStep.cycleId, response, settled: Promise.resolve(settlement) };
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let pending = '';
+      let generationId: string | undefined;
+      let reportedModel: string | undefined;
+      let weightedMicrocredits = 0;
+      let substituted = false;
+      let finalized = false;
+      let resolveSettled!: (value: StepSettlement) => void;
+      const settled = new Promise<StepSettlement>(resolvePromise => { resolveSettled = resolvePromise; });
+
+      const parseLine = (line: string) => {
+        if (!line.startsWith('data:')) return;
+        let event: any;
+        try { event = JSON.parse(line.slice(5)); } catch { return; }
+        if (typeof event?.id === 'string') generationId ??= event.id;
+        if (typeof event?.model === 'string') {
+          reportedModel = event.model;
+          if (!reportedModelIs(routeMeta, event.model)) {
+            substituted = true;
+            return;
+          }
+        }
+        if (event?.usage) {
+          weightedMicrocredits = weightedUsage(event.usage.prompt_tokens, event.usage.completion_tokens, routeMeta);
+        }
+      };
+
+      const finalize = async (outcome: { completed: boolean; aborted: boolean; technicalFailure: boolean }) => {
+        if (finalized) return;
+        finalized = true;
+        unregister();
+        signal.removeEventListener('abort', onAbortSignal);
+        const connectionDisabled = isConnectionDisabled(callController.signal);
+        const aborted = outcome.aborted || connectionDisabled || Boolean(stepOptions.signal?.aborted);
+        if (generationId || reportedModel) {
+          await recordModelReceipt(eventId, { generationId, reportedModel }).catch(() => {});
+        }
+        let charged = 0;
+        let exhausted = false;
+        const shouldCharge = !substituted && weightedMicrocredits > 0 &&
+          (outcome.completed || (aborted && !outcome.technicalFailure));
+        if (shouldCharge) {
+          const debit = await credits.recordUsage(creditStep, {
+            id: eventId,
+            model: billedModelName,
+            weightedMicrocredits,
+          });
+          charged = debit.charged;
+          exhausted = debit.exhausted;
+        }
+        const settlement: StepSettlement = {
+          eventId,
+          route: routeMeta,
+          trace: routeTrace(routeMeta, generationId),
+          fallback,
+          cycleId: creditStep.cycleId,
+          generationId,
+          reportedModel,
+          weightedMicrocredits,
+          charged,
+          exhausted,
+          substituted,
+          aborted,
+          connectionDisabled,
+          technicalFailure: outcome.technicalFailure,
+        };
+        stepOptions.onSettled?.(settlement);
+        resolveSettled(settlement);
+      };
+
+      const onAbortSignal = () => {
+        void reader.cancel(signal.reason).catch(() => {});
+      };
+      signal.addEventListener('abort', onAbortSignal, { once: true });
+
+      const wrappedStream = new ReadableStream<Uint8Array>({
+        async pull(output) {
+          try {
+            const { value, done } = await reader.read();
+            if (done) {
+              pending += decoder.decode();
+              if (pending.trim()) parseLine(pending);
+              if (substituted) {
+                await finalize({ completed: false, aborted: false, technicalFailure: false });
+                output.error(new InferenceError('Le service IA a retourné un modèle non approuvé.', 'model_substituted'));
+                return;
+              }
+              await finalize({ completed: true, aborted: false, technicalFailure: false });
+              output.close();
+              return;
+            }
+            pending += decoder.decode(value, { stream: true });
+            const lines = pending.split('\n');
+            pending = lines.pop() ?? '';
+            for (const line of lines) {
+              parseLine(line);
+              if (substituted) break;
+            }
+            if (substituted) {
+              await reader.cancel().catch(() => {});
+              await finalize({ completed: false, aborted: false, technicalFailure: false });
+              output.error(new InferenceError('Le service IA a retourné un modèle non approuvé.', 'model_substituted'));
+              return;
+            }
+            output.enqueue(value);
+          } catch (error) {
+            const aborted = Boolean(stepOptions.signal?.aborted || callController.signal.aborted);
+            await finalize({ completed: false, aborted, technicalFailure: !aborted });
+            output.error(error);
+          }
+        },
+        async cancel(reason) {
+          await reader.cancel(reason).catch(() => {});
+          await finalize({ completed: false, aborted: !substituted, technicalFailure: false });
+        },
+      });
+
+      return {
+        eventId,
+        route: routeMeta,
+        trace,
+        fallback,
+        cycleId: creditStep.cycleId,
+        response: new Response(wrappedStream, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        }),
+        settled,
+      };
+    }
+
+    throw new InferenceError('Aucune route IA disponible.', 'unavailable');
+  }
 
   return {
     async connections(): Promise<InferenceConnection[]> {
@@ -490,359 +904,213 @@ export function inferenceStore(
         costUnit: 'million',
       })) };
     },
-    async selectChatRoute(id?: string): Promise<InferenceRoute | undefined> {
-      const stored = await storedChatRoutes();
-      if (!stored.length) return undefined;
-      const settings = await readChatSettings();
-      return id === undefined
-        ? stored.find(candidate => candidate.id === settings.defaultRouteId) ?? stored[0]
-        : stored.find(candidate => candidate.id === id);
-    },
-    selectCondensationRoute: () => storedSingletonRoute('condensation'),
-    selectMemoryRoute: () => storedSingletonRoute('memory'),
-    async knownPreference(id?: string): Promise<{ id: string; routeId: string } | undefined> {
-      if (!id) return undefined;
-      const nonChat = await sql<{ id: string }>`select id from gaia_inference_route where id = ${id} and usage in ('condensation', 'memory')`.execute(database);
-      if (nonChat.rows.length) return undefined;
-      const attempted = await sql<{ id: string }>`select trace->>'id' as id from gaia_chat.model_attempt where trace->>'id' = ${id} limit 1`.execute(database);
-      return attempted.rows[0] ? { id, routeId: id } : undefined;
-    },
-    async fallbackRoutes(excludedRouteIds: string | string[]): Promise<InferenceRoute[]> {
-      const excluded = new Set(Array.isArray(excludedRouteIds) ? excludedRouteIds : [excludedRouteIds]);
-      const stored = await storedChatRoutes();
-      if (!stored.length) return [];
-      const settings = await readChatSettings();
-      const eligible: InferenceRoute[] = [];
-      for (const id of settings.fallbackOrder) {
-        const assignment = stored.find(candidate => candidate.id === id);
-        if (assignment && !excluded.has(assignment.id)) eligible.push(assignment);
+    async admitChatTurn(input: AdmitChatTurnInput): Promise<AdmitChatTurnResult> {
+      if (!credits) throw new Error('creditsStore is required for admitChatTurn');
+      const step = await credits.startStep(input.userId);
+      if (!step) return { ok: false, status: 'limited', resetPreference: false };
+      const selectedRoute = await selectChatRoute(input.requestedModel);
+      const preference = selectedRoute
+        ? { id: selectedRoute.id, routeId: selectedRoute.id }
+        : await knownPreference(input.requestedModel);
+      const condensationRoute = await storedSingletonRoute('condensation');
+      const condensationLimits = condensationRoute
+        ? { contextWindow: condensationRoute.contextWindow, maxOutputTokens: condensationRoute.maxOutputTokens }
+        : undefined;
+
+      type PlannedAdmission = Extract<PlanConversationContextResult, { ok: true }>;
+      type CandidateEval =
+        | { kind: 'ok'; route: RouteMetadata; auxiliary: RouteMetadata | undefined; plan: PlannedAdmission }
+        | { kind: 'unavailable' }
+        | { kind: 'context_incompatible' };
+
+      const evaluateCandidate = async (candidate: InferenceRoute): Promise<CandidateEval> => {
+        let meta: RouteMetadata;
+        try {
+          meta = (await readSealedRoute(candidate.id)).metadata;
+        } catch (error) {
+          if (error instanceof InferenceError && (error.kind === 'connection_disabled' || error.kind === 'not_found')) {
+            return { kind: 'unavailable' };
+          }
+          throw error;
+        }
+        const plan = planConversationContext({
+          systemInstructions: input.systemInstructions,
+          currentRequest: input.currentRequest,
+          checkpoint: input.checkpoint,
+          history: input.history,
+          chatLimits: { contextWindow: meta.contextWindow, maxOutputTokens: meta.maxOutputTokens },
+          condensationLimits,
+        });
+        if (!plan.ok) return { kind: 'context_incompatible' };
+        let auxiliary: RouteMetadata | undefined;
+        if (plan.condensation.needed && condensationRoute) {
+          try {
+            auxiliary = (await readSealedRoute(condensationRoute.id)).metadata;
+          } catch (error) {
+            if (error instanceof InferenceError && (error.kind === 'connection_disabled' || error.kind === 'not_found')) {
+              return { kind: 'unavailable' };
+            }
+            throw error;
+          }
+        }
+        return { kind: 'ok', route: meta, auxiliary, plan };
+      };
+
+      let sawContextIncompatible = false;
+      if (selectedRoute) {
+        const result = await evaluateCandidate(selectedRoute);
+        if (result.kind === 'ok') {
+          return {
+            ok: true,
+            admission: {
+              primary: result.route,
+              knownPreference: preference,
+              route: result.route,
+              auxiliary: result.auxiliary,
+              plan: result.plan,
+            },
+          };
+        }
+        if (result.kind === 'unavailable') return { ok: false, status: 'unavailable', resetPreference: false };
+        sawContextIncompatible = true;
       }
-      return eligible;
+
+      const excludeId = selectedRoute?.id ?? preference?.routeId;
+      if (excludeId && (sawContextIncompatible || preference)) {
+        const candidates = await fallbackRoutes(excludeId);
+        for (const candidate of candidates) {
+          const result = await evaluateCandidate(candidate);
+          if (result.kind === 'unavailable') continue;
+          if (result.kind === 'context_incompatible') {
+            sawContextIncompatible = true;
+            continue;
+          }
+          return {
+            ok: true,
+            admission: {
+              primary: undefined,
+              knownPreference: preference,
+              route: result.route,
+              auxiliary: result.auxiliary,
+              plan: result.plan,
+            },
+          };
+        }
+      }
+
+      return {
+        ok: false,
+        status: sawContextIncompatible ? 'context_incompatible' : 'unavailable',
+        resetPreference: true,
+      };
     },
-    resolve,
     async send(routeId: string, target: string, init: { method?: string; body?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<Response> {
-      const resolved = await resolve(routeId);
-      if (!withinEndpoint(resolved.endpoint, target)) {
+      const sealed = await readSealedRoute(routeId);
+      const routeMeta = sealed.metadata;
+      if (!withinEndpoint(routeMeta.endpoint, target)) {
         throw new InferenceError('Destination refusée : la clé n’est envoyée qu’à l’endpoint déclaré de la connexion.', 'destination_refused');
       }
       const controller = new AbortController();
-      const unregister = registerActiveCall(resolved.connectionId, { controller });
+      const unregister = registerActiveCall(routeMeta.connectionId, { controller });
       const signal = init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal;
+      const apiKey = unsealOrThrow(routeMeta.connectionId, sealed.secret);
       try {
-        return await transport.send({ endpoint: resolved.endpoint, key: resolved.key, target, ...init, signal });
+        return await transport.send({ endpoint: routeMeta.endpoint, key: apiKey, target, ...init, signal });
       } finally {
         unregister();
       }
     },
-    async executeStep(stepOptions: ExecuteStepOptions): Promise<ExecuteStepResult> {
-      if (!credits) throw new Error('creditsStore is required for executeStep');
-      const excluded = new Set(stepOptions.excludedRouteIds ?? []);
-      const hasTools = Array.isArray(stepOptions.body.tools) && stepOptions.body.tools.length > 0;
-      const hasToolMessages = Array.isArray(stepOptions.body.messages) &&
-        stepOptions.body.messages.some(message => typeof message === 'object' && message !== null && (message as { role?: unknown }).role === 'tool');
-      const canFallback = stepOptions.usage === 'chat' && !hasTools && !hasToolMessages;
-      const candidates: Array<{ route: InferenceRoute; fallback: boolean }> = [];
+    executeStep,
+    createStepModel(binding: CreateStepModelOptions): StepModelHandle {
+      let blocked = false;
+      let blockedError: InferenceError | undefined;
+      let attempted = false;
+      let activeAttempt: StepAttempt | undefined;
+      let lastError: InferenceError | undefined;
+      let lastSettlement: StepSettlement | undefined;
+      const settlements: Promise<StepSettlement>[] = [];
 
-      if (stepOptions.usage === 'condensation' || stepOptions.usage === 'memory') {
-        const singleton = await storedSingletonRoute(stepOptions.usage);
-        if (!singleton || (stepOptions.routeId && singleton.id !== stepOptions.routeId) || excluded.has(singleton.id)) {
-          throw new InferenceError('Cette route IA est introuvable.', 'not_found');
-        }
-        candidates.push({ route: singleton, fallback: false });
-      } else {
-        const stored = await storedChatRoutes();
-        const settings = await readChatSettings();
-        if (stepOptions.startFromFallback) {
-          for (const id of settings.fallbackOrder) {
-            const candidate = stored.find(item => item.id === id);
-            if (candidate && !excluded.has(candidate.id)) candidates.push({ route: candidate, fallback: true });
-          }
-          if (!candidates.length) throw new InferenceError('Aucune route IA de secours disponible.', 'unavailable');
-        } else {
-          const primary = stepOptions.routeId
-            ? stored.find(item => item.id === stepOptions.routeId)
-            : (stored.find(item => item.id === settings.defaultRouteId) ?? stored[0]);
-          if (!primary || excluded.has(primary.id)) {
-            throw new InferenceError('Cette route IA est introuvable.', 'not_found');
-          }
-          candidates.push({ route: primary, fallback: Boolean(stepOptions.initialFallback) });
-          if (canFallback) {
-            for (const id of settings.fallbackOrder) {
-              const candidate = stored.find(item => item.id === id);
-              if (candidate && candidate.id !== primary.id && !excluded.has(candidate.id)) {
-                candidates.push({ route: candidate, fallback: true });
-              }
+      const model = createOpenAICompatible({
+        name: binding.name,
+        baseURL: 'https://inference.invalid/v1',
+        includeUsage: true,
+        transformRequestBody: (body) => ({ ...body, temperature: 0, seed: 42 }),
+        fetch: async (_input, init) => {
+          if (blocked) {
+            if (blockedError) {
+              lastError = blockedError;
+              throw blockedError;
             }
+            throw new Error('Inference is not authorized for another attempt');
           }
-        }
-      }
-
-      const targetPath = stepOptions.path ?? '/chat/completions';
-      const normalizedPath = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
-      const isConnectionDisabled = (signal: AbortSignal) =>
-        signal.aborted && signal.reason instanceof InferenceError && signal.reason.kind === 'connection_disabled';
-
-      for (let index = 0; index < candidates.length; index++) {
-        const { route: candidate, fallback } = candidates[index];
-        const hasMore = index < candidates.length - 1;
-        if (stepOptions.signal?.aborted) throw stepOptions.signal.reason;
-
-        let resolved: ResolvedRoute;
-        try {
-          resolved = await resolve(candidate.id);
-        } catch (error) {
-          if (error instanceof InferenceError && (error.kind === 'not_found' || error.kind === 'connection_disabled')) {
-            if ((fallback || stepOptions.startFromFallback) && hasMore) continue;
-          }
-          throw error;
-        }
-
-        const outgoingBody = stepOptions.buildBody
-          ? stepOptions.buildBody(resolved, fallback)
-          : { ...stepOptions.body, model: resolved.model };
-        const encodedBody = JSON.stringify(outgoingBody);
-        const routeBudget = resolveContextBudget({
-          contextWindow: resolved.contextWindow,
-          maxOutputTokens: resolved.maxOutputTokens,
-        });
-        const requiredTokens = Array.isArray(outgoingBody.messages)
-          ? estimateOpenAIMessagesTokens(outgoingBody.messages)
-          : estimateTextTokens(encodedBody);
-        if (routeBudget.inputBudget <= 0 || requiredTokens > routeBudget.inputBudget) {
-          if (canFallback && !fallback && hasMore) continue;
-          throw new InferenceError('Le contexte dépasse la capacité de la route autorisée.', 'context_incompatible');
-        }
-
-        const creditStep = await credits.startStep(stepOptions.userId);
-        if (!creditStep) {
-          throw new InferenceError('Crédits IA épuisés.', 'credits_exhausted');
-        }
-
-        const eventId = randomUUID();
-        const trace = routeTrace(resolved);
-        await recordModelAttempt(eventId, { ...trace, usage: stepOptions.usage });
-        await stepOptions.onAttempt?.({ eventId, trace, route: resolved, fallback, cycleId: creditStep.cycleId });
-        if (stepOptions.signal?.aborted) throw stepOptions.signal.reason;
-
-        const target = `${resolved.endpoint}${normalizedPath}`;
-        if (!withinEndpoint(resolved.endpoint, target)) {
-          throw new InferenceError('Destination refusée : la clé n’est envoyée qu’à l’endpoint déclaré de la connexion.', 'destination_refused');
-        }
-
-        const callController = new AbortController();
-        const unregister = registerActiveCall(resolved.connectionId, { controller: callController, onDisable: stepOptions.onDisable });
-        const signal = stepOptions.signal ? AbortSignal.any([callController.signal, stepOptions.signal]) : callController.signal;
-
-        let response: Response;
-        try {
-          response = await transport.send({
-            endpoint: resolved.endpoint,
-            key: resolved.key,
-            target,
-            method: 'POST',
-            headers: { 'content-type': 'application/json', ...stepOptions.headers },
-            body: encodedBody,
-            signal,
-          });
-        } catch (error) {
-          unregister();
-          if (isConnectionDisabled(callController.signal)) throw callController.signal.reason;
-          if (stepOptions.signal?.aborted) throw error;
-          if (canFallback && hasMore) continue;
-          throw error;
-        }
-
-        if (stepOptions.usage === 'chat' && response.status === 404 && response.headers.get('content-type')?.includes('application/json')) {
-          const errorBody = await response.clone().json().catch(() => undefined);
-          const certifiedRefusal = errorBody?.error?.code === 404 &&
-            errorBody.error.message === `No endpoints found for ${resolved.model}.` &&
-            Object.keys(errorBody).every(k => k === 'error' || k === 'user_id') &&
-            Object.keys(errorBody.error).every(k => k === 'code' || k === 'message');
-          if (certifiedRefusal) {
-            unregister();
-            await response.body?.cancel().catch(() => {});
-            if (canFallback && !fallback && !stepOptions.signal?.aborted && !callController.signal.aborted && hasMore) continue;
-            throw new InferenceError('Aucune route IA disponible pour ce modèle.', 'unavailable');
-          }
-        }
-
-        if (canFallback && (response.status === 429 || response.status >= 500) &&
-          !stepOptions.signal?.aborted && !callController.signal.aborted && hasMore) {
-          unregister();
-          await response.body?.cancel().catch(() => {});
-          continue;
-        }
-
-        if (!response.ok || !response.body) {
-          unregister();
-          const settlement: StepSettlement = {
-            eventId, route: resolved, trace, fallback, cycleId: creditStep.cycleId,
-            weightedMicrocredits: 0, charged: 0, exhausted: false, substituted: false,
-            aborted: false, connectionDisabled: false, technicalFailure: true,
-          };
-          stepOptions.onSettled?.(settlement);
-          return { eventId, route: resolved, trace, fallback, cycleId: creditStep.cycleId, response, settled: Promise.resolve(settlement) };
-        }
-
-        const billedModelName = resolved.name.trim() || resolved.model;
-
-        if (!response.headers.get('content-type')?.includes('text/event-stream')) {
-          unregister();
-          const event = await response.clone().json().catch(() => undefined);
-          const generationId = typeof event?.id === 'string' ? event.id : undefined;
-          const reportedModel = typeof event?.model === 'string' ? event.model : undefined;
-          await recordModelReceipt(eventId, { generationId, reportedModel }).catch(() => {});
-          if (!reportedModelIs(resolved, event?.model)) {
-            throw new InferenceError('Le service IA a retourné un modèle non approuvé.', 'model_substituted');
-          }
-          const weightedMicrocredits = weightedUsage(event?.usage?.prompt_tokens, event?.usage?.completion_tokens, resolved);
-          const debit = weightedMicrocredits > 0
-            ? await credits.recordUsage(creditStep, { id: eventId, model: billedModelName, weightedMicrocredits })
-            : { charged: 0, exhausted: false };
-          const settledTrace = routeTrace(resolved, generationId);
-          const settlement: StepSettlement = {
-            eventId, route: resolved, trace: settledTrace, fallback, cycleId: creditStep.cycleId,
-            generationId, reportedModel, weightedMicrocredits, charged: debit.charged, exhausted: debit.exhausted,
-            substituted: false, aborted: false, connectionDisabled: false, technicalFailure: false,
-          };
-          stepOptions.onSettled?.(settlement);
-          return { eventId, route: resolved, trace: settledTrace, fallback, cycleId: creditStep.cycleId, response, settled: Promise.resolve(settlement) };
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let pending = '';
-        let generationId: string | undefined;
-        let reportedModel: string | undefined;
-        let weightedMicrocredits = 0;
-        let substituted = false;
-        let finalized = false;
-        let resolveSettled!: (value: StepSettlement) => void;
-        const settled = new Promise<StepSettlement>(resolvePromise => { resolveSettled = resolvePromise; });
-
-        const parseLine = (line: string) => {
-          if (!line.startsWith('data:')) return;
-          let event: any;
-          try { event = JSON.parse(line.slice(5)); } catch { return; }
-          if (typeof event?.id === 'string') generationId ??= event.id;
-          if (typeof event?.model === 'string') {
-            reportedModel = event.model;
-            if (!reportedModelIs(resolved, event.model)) {
-              substituted = true;
-              return;
-            }
-          }
-          if (event?.usage) {
-            weightedMicrocredits = weightedUsage(event.usage.prompt_tokens, event.usage.completion_tokens, resolved);
-          }
-        };
-
-        const finalize = async (outcome: { completed: boolean; aborted: boolean; technicalFailure: boolean }) => {
-          if (finalized) return;
-          finalized = true;
-          unregister();
-          signal.removeEventListener('abort', onAbortSignal);
-          const connectionDisabled = isConnectionDisabled(callController.signal);
-          const aborted = outcome.aborted || connectionDisabled || Boolean(stepOptions.signal?.aborted);
-          if (generationId || reportedModel) {
-            await recordModelReceipt(eventId, { generationId, reportedModel }).catch(() => {});
-          }
-          let charged = 0;
-          let exhausted = false;
-          const shouldCharge = !substituted && weightedMicrocredits > 0 &&
-            (outcome.completed || (aborted && !outcome.technicalFailure));
-          if (shouldCharge) {
-            const debit = await credits.recordUsage(creditStep, {
-              id: eventId,
-              model: billedModelName,
-              weightedMicrocredits,
-            });
-            charged = debit.charged;
-            exhausted = debit.exhausted;
-          }
-          const settlement: StepSettlement = {
-            eventId,
-            route: resolved,
-            trace: routeTrace(resolved, generationId),
-            fallback,
-            cycleId: creditStep.cycleId,
-            generationId,
-            reportedModel,
-            weightedMicrocredits,
-            charged,
-            exhausted,
-            substituted,
-            aborted,
-            connectionDisabled,
-            technicalFailure: outcome.technicalFailure,
-          };
-          stepOptions.onSettled?.(settlement);
-          resolveSettled(settlement);
-        };
-
-        const onAbortSignal = () => {
-          void reader.cancel(signal.reason).catch(() => {});
-        };
-        signal.addEventListener('abort', onAbortSignal, { once: true });
-
-        const wrappedStream = new ReadableStream<Uint8Array>({
-          async pull(output) {
-            try {
-              const { value, done } = await reader.read();
-              if (done) {
-                pending += decoder.decode();
-                if (pending.trim()) parseLine(pending);
-                if (substituted) {
-                  await finalize({ completed: false, aborted: false, technicalFailure: false });
-                  output.error(new InferenceError('Le service IA a retourné un modèle non approuvé.', 'model_substituted'));
-                  return;
+          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          const signal = init?.signal ? AbortSignal.any([binding.signal, init.signal]) : binding.signal;
+          attempted = true;
+          try {
+            const execution = await executeStep({
+              userId: binding.userId,
+              usage: binding.usage,
+              routeId: binding.routeId,
+              ...(binding.initialFallback !== undefined ? { initialFallback: binding.initialFallback } : {}),
+              body,
+              buildBody: (meta) => ({
+                ...body,
+                model: meta.model,
+                max_tokens: resolveContextBudget(meta).maxOutputTokens,
+              }),
+              signal,
+              onAttempt: async (attempt) => {
+                activeAttempt = attempt;
+                await binding.onAttempt?.(attempt);
+              },
+              onDisable: binding.onDisable,
+              onSettled: (settlement) => {
+                lastSettlement = settlement;
+                if (
+                  binding.blockAfterAnySettlement ||
+                  settlement.technicalFailure ||
+                  settlement.substituted ||
+                  settlement.exhausted ||
+                  settlement.aborted
+                ) {
+                  blocked = true;
+                  if (settlement.exhausted) {
+                    blockedError = new InferenceError('Crédits IA épuisés.', 'credits_exhausted');
+                  } else if (settlement.substituted) {
+                    blockedError = new InferenceError('Le service IA a retourné un modèle non approuvé.', 'model_substituted');
+                  } else if (settlement.connectionDisabled) {
+                    blockedError = new InferenceError('Cette connexion d’inférence est désactivée.', 'connection_disabled');
+                  }
                 }
-                await finalize({ completed: true, aborted: false, technicalFailure: false });
-                output.close();
-                return;
-              }
-              pending += decoder.decode(value, { stream: true });
-              const lines = pending.split('\n');
-              pending = lines.pop() ?? '';
-              for (const line of lines) {
-                parseLine(line);
-                if (substituted) break;
-              }
-              if (substituted) {
-                await reader.cancel().catch(() => {});
-                await finalize({ completed: false, aborted: false, technicalFailure: false });
-                output.error(new InferenceError('Le service IA a retourné un modèle non approuvé.', 'model_substituted'));
-                return;
-              }
-              output.enqueue(value);
-            } catch (error) {
-              const aborted = Boolean(stepOptions.signal?.aborted || callController.signal.aborted);
-              await finalize({ completed: false, aborted, technicalFailure: !aborted });
-              output.error(error);
+                binding.onSettled?.(settlement);
+              },
+            });
+            settlements.push(execution.settled);
+            return execution.response;
+          } catch (error) {
+            blocked = true;
+            if (error instanceof InferenceError) {
+              blockedError = error;
+              lastError = error;
             }
-          },
-          async cancel(reason) {
-            await reader.cancel(reason).catch(() => {});
-            await finalize({ completed: false, aborted: !substituted, technicalFailure: false });
-          },
-        });
+            throw error;
+          }
+        },
+      }).chatModel('configured-at-runtime');
 
-        return {
-          eventId,
-          route: resolved,
-          trace,
-          fallback,
-          cycleId: creditStep.cycleId,
-          response: new Response(wrappedStream, {
-            status: response.status,
-            statusText: response.statusText,
-            headers: response.headers,
-          }),
-          settled,
-        };
-      }
-
-      throw new InferenceError('Aucune route IA disponible.', 'unavailable');
+      return {
+        model,
+        get attempted() { return attempted; },
+        get activeAttempt() { return activeAttempt; },
+        get lastError() { return lastError; },
+        get lastSettlement() { return lastSettlement; },
+        async waitForSettlements() {
+          if (!settlements.length) return [];
+          const resolved = await Promise.all(settlements);
+          lastSettlement = resolved.at(-1);
+          return resolved;
+        },
+      };
     },
   };
 }
