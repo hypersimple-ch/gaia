@@ -130,27 +130,27 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   for (let n = 0; n < 200 && runtime.workspaces.list().filter((s) => s.status === 'ready').length < 2; n++) await delay(30);
   assert.equal(runtime.workspaces.list().filter((s) => s.status === 'ready').length, 2);
 
-  const orion = runtime.aiServices.declareService(new URLSearchParams({ label: 'Orion', endpoint: `${serviceOrigin}/v1` }));
-  const prod = runtime.aiServices.registerConnection(orion.id, new URLSearchParams({ label: 'Production', key: prodInitialKey }));
-  const essais = runtime.aiServices.registerConnection(orion.id, new URLSearchParams({ label: 'Essais', key: essaisInitialKey }));
-  await runtime.aiServices.discoverModels(prod.id);
-  runtime.aiServices.registerModel(prod.id, new URLSearchParams({ model: 'atlas-v2' }));
+  const orion = runtime.inference.declareService(new URLSearchParams({ label: 'Orion', endpoint: `${serviceOrigin}/v1` }));
+  const prod = runtime.inference.registerConnection(orion.id, new URLSearchParams({ label: 'Production', key: prodInitialKey }));
+  const essais = runtime.inference.registerConnection(orion.id, new URLSearchParams({ label: 'Essais', key: essaisInitialKey }));
+  await runtime.inference.discoverModels(prod.id);
+  const atlas = runtime.inference.registerModel(prod.id, new URLSearchParams({ model: 'atlas-v2' }));
 
   for (const [slug, name] of [['alpes', 'Rapide'], ['jura', 'Courant']]) {
-    await runtime.workspaces.pushInferenceConnection(slug, runtime.aiServices.connectionPush(prod.id));
-    await runtime.workspaces.pushInferenceRoute(slug, `route-${slug}-atlas`, {
-      connectionId: prod.id, model: 'atlas-v2', usage: 'chat', name,
-      inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500, approve: true, approvedBy: 'op@example.test',
-    });
+    const outcome = await runtime.inference.assignModel(slug, new URLSearchParams({
+      model: atlas.id, usage: 'chat', name,
+      inputCreditsPerMillion: '500', outputCreditsPerMillion: '1500',
+    }), 'op@example.test');
+    assert.equal(outcome.status, 'created');
   }
 
   // Scope messaging before validation.
   assert.equal(
-    keyReplacementScopeText('Orion / Production', runtime.workspaces.spacesUsing({ connectionId: prod.id })),
+    keyReplacementScopeText('Orion / Production', runtime.inference.spacesUsing({ connectionId: prod.id })),
     'Portée inter-espaces — connexion Orion / Production\u00a0: cette action remplace la clé pour les espaces Alpes, Jura.',
   );
   assert.equal(
-    keyReplacementScopeText('Orion / Essais', runtime.workspaces.spacesUsing({ connectionId: essais.id })),
+    keyReplacementScopeText('Orion / Essais', runtime.inference.spacesUsing({ connectionId: essais.id })),
     'Connexion Orion / Essais\u00a0: aucun espace n’utilise actuellement cette connexion.',
   );
 
@@ -192,7 +192,9 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   assert.equal(partialJson.confirmed, false);
   assert.equal(partialJson.results.find((r) => r.slug === 'alpes')?.status, 'acknowledged');
   assert.equal(partialJson.results.find((r) => r.slug === 'jura')?.status, 'failed');
-  assert.equal(runtime.aiServices.connectionPush(prod.id).key, prodInitialKey);
+  orionAuthHeaders.length = 0;
+  await runtime.inference.discoverModels(prod.id);
+  assert.deepEqual(orionAuthHeaders, [`Bearer ${prodInitialKey}`]);
 
   // 4. 200 full ack on used connection updates stored key and never returns any key.
   failJura = false;
@@ -205,7 +207,7 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
 
   // Subsequent discovery sends the new key.
   orionAuthHeaders.length = 0;
-  await runtime.aiServices.discoverModels(prod.id);
+  await runtime.inference.discoverModels(prod.id);
   assert.deepEqual(orionAuthHeaders, [`Bearer ${prodRotatedKey}`]);
 
   // 5. 200 rotation on unused connection (0 spaces).
@@ -215,17 +217,17 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   assertNoSecretLeaks(okUnusedText, '200 rotate response (unused)');
   assert.deepEqual(JSON.parse(okUnusedText).results, []);
   orionAuthHeaders.length = 0;
-  await runtime.aiServices.discoverModels(essais.id);
+  await runtime.inference.discoverModels(essais.id);
   assert.deepEqual(orionAuthHeaders, [`Bearer ${essaisRotatedKey}`]);
 
   // 6. Write-only check across registry reads, workspace reads, SQLite file, and logs.
   const registryReads = JSON.stringify({
-    services: runtime.aiServices.services(),
-    connections: runtime.aiServices.connections(orion.id),
-    models: runtime.aiServices.models(),
-    discovery: [runtime.aiServices.discovery(prod.id), runtime.aiServices.discovery(essais.id)],
-    spaces: runtime.workspaces.spacesUsing({ connectionId: prod.id }),
-    assignments: runtime.workspaces.inferenceAssignments(),
+    services: runtime.inference.services(),
+    connections: runtime.inference.connections(orion.id),
+    models: runtime.inference.models(),
+    discovery: [runtime.inference.discovery(prod.id), runtime.inference.discovery(essais.id)],
+    spaces: runtime.inference.spacesUsing({ connectionId: prod.id }),
+    assignments: runtime.inference.inferenceAssignments(),
     alpesRoutes: await runtime.workspaces.readInferenceRoutes('alpes'),
   });
   assertNoSecretLeaks(registryReads, 'registry and workspace reads');
@@ -248,9 +250,9 @@ test('SSR /service-ia and workspace routes expose Remplacer la clé controls wit
     async seed({ env, orionOrigin, checkout }) {
       execFileSync(process.execPath, ['--input-type=module', '-e', `
         import { openWorkspaces } from './apps/provider/src/workspaces.ts';
-        import { openAiServices } from './apps/provider/src/ai-services.ts';
-        openWorkspaces();
-        const ai = openAiServices();
+        import { openInferenceControlPlane } from './apps/provider/src/inference-control-plane.ts';
+        const workspaces = openWorkspaces();
+        const ai = openInferenceControlPlane({ tenant: workspaces.inferencePort() });
         const srv = ai.declareService(new URLSearchParams({ label: 'Orion', endpoint: ${JSON.stringify(`${orionOrigin}/v1`)} }));
         ai.registerConnection(srv.id, new URLSearchParams({ label: 'Production', key: ${JSON.stringify(prodInitialKey)} }));
       `], { cwd: checkout, env });
