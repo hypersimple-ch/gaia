@@ -15,6 +15,7 @@ import { mkdirSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { providerLog } from './log.ts';
+import { BoundedReadError, readBoundedJson } from './tenant-client.ts';
 
 export type AiService = { id: string; label: string; endpoint: string };
 export type AiConnection = { id: string; serviceId: string; label: string; disabledAt?: string; createdAt: string };
@@ -580,22 +581,17 @@ export function publishedPriceLabel(prices: PublishedPrice[]): string {
 
 // What a caller may read of a response of a service: its body, capped at `limit` bytes, as JSON.
 export async function readServiceJson(response: Response, limit = maxOutput): Promise<unknown> {
-  const reader = response.body?.getReader();
-  if (!reader) throw new AiRegistryError('Réponse du service IA vide.');
-  const chunks: Uint8Array[] = [];
-  let size = 0;
   try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > limit) throw new AiRegistryError('Réponse du service IA trop grande.');
-      chunks.push(value);
+    return await readBoundedJson(response.body, limit, {
+      emptyMessage: 'Réponse du service IA vide.',
+      tooLargeMessage: 'Réponse du service IA trop grande.',
+    });
+  } catch (error) {
+    if (error instanceof BoundedReadError && (error.code === 'empty' || error.code === 'too_large')) {
+      throw new AiRegistryError(error.message);
     }
-  } finally {
-    await reader.cancel();
+    throw error;
   }
-  return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
 }
 
 /** Lists all declared AI services paired with their connections, optionally extending each connection entry. */

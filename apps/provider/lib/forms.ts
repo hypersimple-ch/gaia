@@ -1,31 +1,16 @@
+import { BoundedReadError, readBoundedBytes } from '../src/tenant-client.ts';
 import { providerRuntime } from './runtime.ts';
 
 export async function readForm(request: Request, byteLimit: 16_384 | 32_768 = 16_384) {
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/x-www-form-urlencoded') {
     return new Response(null, { status: 400 });
   }
-  const reader = request.body?.getReader();
-  if (!reader) return new URLSearchParams();
-
-  const chunks: Uint8Array[] = [];
-  let size = 0;
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > byteLimit) {
-        void reader.cancel().catch(() => {});
-        return new Response(null, { status: 400 });
-      }
-      chunks.push(value);
-    }
+    const bytes = await readBoundedBytes(request.body, byteLimit, { allowEmpty: true });
+    return new URLSearchParams(bytes.toString('utf8'));
   } catch {
     return new Response(null, { status: 400 });
-  } finally {
-    reader.releaseLock();
   }
-  return new URLSearchParams(Buffer.concat(chunks, size).toString('utf8'));
 }
 
 export async function protectedForm(request: Request, byteLimit?: 16_384 | 32_768) {
@@ -61,26 +46,16 @@ export async function protectedUpload(request: Request, byteLimit: number) {
   } catch {
     return new Response(null, { status: 400 });
   }
-  const reader = request.body?.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+  let content: Buffer;
   try {
-    while (reader) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > byteLimit) {
-        void reader.cancel().catch(() => {});
-        return new Response(null, { status: 413 });
-      }
-      chunks.push(value);
+    content = await readBoundedBytes(request.body, byteLimit, { allowEmpty: true });
+  } catch (error) {
+    if (error instanceof BoundedReadError && error.code === 'too_large') {
+      return new Response(null, { status: 413 });
     }
-  } catch {
     return new Response(null, { status: 400 });
-  } finally {
-    reader?.releaseLock();
   }
   // The session may have expired or been revoked while the body was read.
   if (access.sessionFor(cookie)?.session !== auth.session) return new Response(null, { status: 403 });
-  return { auth, name, content: Buffer.concat(chunks, size), runtime };
+  return { auth, name, content, runtime };
 }

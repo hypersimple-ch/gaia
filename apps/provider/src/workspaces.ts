@@ -1,31 +1,32 @@
-import { spawn } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  brandingFieldsInput, brandingInput, brandingUpdateInput, emailInput, provisionInput, type Branding, type BrandingFields, type BrandingUpdate,
+  brandingFieldsInput, brandingUpdateInput, emailInput, provisionInput, type Branding, type BrandingFields,
   type ProvisionInput,
 } from '@gaia/provisioning';
-import { logoFormatMessage, logoSizeLimit, logoSizeMessage, type LogoCorrection, type LogoMediaType } from '@gaia/provisioning/logo';
+import { logoFormatMessage, logoSizeMessage, type LogoCorrection, type LogoMediaType } from '@gaia/provisioning/logo';
 import { readLogoFile } from '@gaia/provisioning/logo-file';
-import { GOOGLE_OAUTH_SECRET_KEYS } from '@gaia/provisioning/broker-origin';
-import {
-  googleToolsCapabilitiesResponseSchema,
-  type GoogleToolCapability,
-  type GoogleToolsCapabilitiesSetting,
-} from '@gaia/provisioning/google-tools';
 import type { GoogleLoginSetting } from './google-login-setting.ts';
 import { providerLog } from './log.ts';
 import type { StoredAssignment, StoredChatSettings } from './ai-assignments.ts';
-import type { AiUsage } from './ai-usages.ts';
+import { createCliProvisioner, ProvisionFailure, type Deployment, type Provisioner } from './provisioner.ts';
+import {
+  createTenantAdminClient,
+  InputError,
+  type FeedbackSetting,
+  type GoogleToolsCapabilityChange,
+  type GoogleToolsSetting,
+  type InferenceRoutePush,
+  type InvitationRequest,
+  type LogoFile,
+  type ProviderCredits,
+  type TenantAdminClient,
+} from './tenant-client.ts';
 
 export const slugPattern = '[a-z][a-z0-9]{0,29}(-[a-z0-9]+)*';
 const slugRE = new RegExp(`^${slugPattern}$`);
-const secretRE = /^[\x21-\x7e]{16,512}$/;
-const maxOutput = 16 * 1024;
-// The avis d’utilisateur of an espace are read whole, without pages: several hundred of the longest size.
-const maxFeedbackOutput = 2 * 1024 * 1024;
 
 type Status = 'deploying' | 'deployment_uncertain' | 'subnet_exhausted' | 'provision_failed' | 'issuing' | 'invitation_pending' | 'invitation_blocked'
   | 'ready' | 'complete' | 'expired' | 'reissuing' | 'reissue_uncertain' | 'invitation_closed';
@@ -36,21 +37,19 @@ export type Workspace = { slug: string; name: string; origin: string | null; sta
 type InitialLogos = { logo: string; lightLogo: string; logoCorrection?: string; logoDisplayColor?: string };
 type Pending = { input: ProvisionInput; secret?: string; logos?: InitialLogos };
 type Handoff = { email: string; invitationUrl: string };
-type InvitationRequest = { input: ProvisionInput } | { email?: string };
-type Deployment = { origin: string; provisionSecret: string };
-export type ProviderCredits = {
-  cycle: { id: string; startsOn: string; endsOn: string; envelope: number } | null;
-  recurring?: number; supplement?: number;
-  next?: { startsOn: string; endsOn: string; envelope: number };
-};
 
+export { InputError } from './tenant-client.ts';
 export type { GoogleLoginSetting } from './google-login-setting.ts';
-export type GoogleToolsSetting = GoogleToolsCapabilitiesSetting;
-export type GoogleToolsCapabilityChange = { capability: GoogleToolCapability; enabled: boolean; revision: number };
-// Whether an espace collects avis d’utilisateur (ticket #238), as the espace itself answers it.
-export type FeedbackSetting = { enabled: boolean };
+export type {
+  FeedbackSetting,
+  GoogleToolsCapabilityChange,
+  GoogleToolsSetting,
+  LogoFile,
+  ProviderCredits,
+} from './tenant-client.ts';
+export type { Deployment, Provisioner } from './provisioner.ts';
 
-// An avis d’utilisateur as the page « Avis » shows it (ticket #240): what the espace answers, and the espace
+// An avis d'utilisateur as the page « Avis » shows it (ticket #240): what the espace answers, and the espace
 // it comes from. `silent`: the espaces that did not answer, whose avis are not shown. Neither the text of
 // an avis nor an address is ever logged.
 export type ProviderFeedback = { id: string; createdAt: string; email: string; page: string; message: string; slug: string; workspace: string };
@@ -58,7 +57,6 @@ export type FeedbackReading = { feedback: ProviderFeedback[]; silent: { slug: st
 
 // A logo file chosen in the console (#232), kept here until it goes to the espace with the apparence.
 export type StagedLogo = { id: string; name: string; type: LogoMediaType; size: number };
-export type LogoFile = { type: LogoMediaType; content: Uint8Array; sha256: string };
 // What the console expects the espace to hold once the apparence is applied: a logo by its hash, with the
 // name and the correction it was sent with.
 type ExpectedLogo = { sha256: string; name?: string; correction?: LogoCorrection; displayColor?: string };
@@ -71,6 +69,11 @@ const logoGone = 'Le logo choisi n’est plus disponible. Choisissez le fichier 
 const uploadedLogoId = (value: string) => /^upload:([0-9a-f-]{36})$/.exec(value)?.[1];
 const notConfirmed = 'La modification n’est pas confirmée. Consultez l’apparence de l’espace avant de réessayer.';
 const uploadsPerSpace = 20;
+
+export type OpenWorkspacesOptions = {
+  provisioner?: Provisioner;
+  tenantClient?: TenantAdminClient;
+};
 
 export type WorkspaceStore = {
   authenticateGoogleSpace(origin: string, authorization: string): Promise<boolean>;
@@ -102,7 +105,7 @@ export type WorkspaceStore = {
   readInferenceRoutes(slug: string): Promise<StoredAssignment[]>;
   pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }): Promise<void>;
   disableInferenceConnection(slug: string, connectionId: string): Promise<{ id: string; disabledAt: string; aborted: number }>;
-  pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; contextWindow?: number; maxOutputTokens?: number; approve?: true; approvedBy?: string; expectedRevision?: string }): Promise<StoredAssignment>;
+  pushInferenceRoute(slug: string, routeId: string, route: InferenceRoutePush): Promise<StoredAssignment>;
   // The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback
   // order, pushed by route id and confirmed against the applied state.
   readChatSettings(slug: string): Promise<StoredChatSettings>;
@@ -115,33 +118,15 @@ export type WorkspaceStore = {
   handoff(slug: string): Handoff;
   acknowledge(slug: string): void;
 };
-type CommandOutput = { origin?: unknown; provisionSecret?: unknown; error?: unknown } | null;
+
 const deploymentFailureStatuses = ['subnet_exhausted', 'provision_failed', 'deployment_uncertain'] as const;
 export function canRecoverDeployment(status: Status) {
   return deploymentFailureStatuses.some(candidate => candidate === status);
-}
-class ProvisionFailure extends Error {
-  readonly status: 'subnet_exhausted' | 'provision_failed';
-  constructor(status: 'subnet_exhausted' | 'provision_failed') {
-    super(status);
-    this.status = status;
-  }
 }
 
 export const reissueStatuses: readonly Status[] = ['ready', 'complete', 'expired', 'invitation_blocked', 'reissue_uncertain'];
 export function canEditWorkspaceSettings({ origin, status }: Workspace) {
   return !!origin && (reissueStatuses.includes(status) || status === 'reissuing' || status === 'invitation_closed');
-}
-
-export class InputError extends Error {
-  readonly field?: string;
-  /** The espace may have applied the change, but the console could not confirm it (#236). */
-  readonly unconfirmed: boolean;
-  constructor(message: string, field?: string, { unconfirmed = false } = {}) {
-    super(message);
-    this.field = field;
-    this.unconfirmed = unconfirmed;
-  }
 }
 
 function requiredEnv(name: string) {
@@ -176,299 +161,6 @@ function validate(form: URLSearchParams) {
   return { slug, input: input.data };
 }
 
-function deploymentCommand() {
-  const command = requiredEnv('GAIA_PROVISION_COMMAND');
-  if (!isAbsolute(command) || !statSync(command).isFile()) throw new Error('GAIA_PROVISION_COMMAND doit désigner un fichier exécutable absolu.');
-  accessSync(command, constants.X_OK);
-  const env = { ...process.env };
-  for (const key of GOOGLE_OAUTH_SECRET_KEYS) delete env[key];
-  const providerOrigin = process.env.GAIA_PROVIDER_ORIGIN;
-  if (!env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN && providerOrigin?.startsWith('https://')) env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN = providerOrigin;
-  for (const key of Object.keys(env)) if (key.startsWith('GAIA_PROVIDER_')) delete env[key];
-  return (slug: string, operation: 'provision' | 'inspect') => {
-    const { promise, resolve, reject } = Promise.withResolvers<CommandOutput>();
-    const inspect = operation === 'inspect';
-    const signal = AbortSignal.timeout(inspect ? 40_000 : 25 * 60 * 1000);
-    const child = spawn(command, inspect ? ['inspect', slug] : [], {
-      env, shell: false, stdio: ['pipe', 'pipe', 'ignore'],
-      signal,
-    });
-    const chunks: Buffer[] = [];
-    let size = 0;
-    let failed = false;
-    let escalation: NodeJS.Timeout | undefined;
-    const timedOut = () => {
-      child.stdout.destroy();
-      // Give deployment wrappers a chance to terminate their subprocesses before escalation.
-      escalation = setTimeout(() => child.kill('SIGKILL'), 5_000).unref();
-      reject(new Error('Déploiement non confirmé avant le délai maximal.'));
-    };
-    signal.addEventListener('abort', timedOut, { once: true });
-    child.stdout.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > maxOutput) {
-        failed = true;
-        child.kill('SIGKILL');
-      } else {
-        chunks.push(chunk);
-      }
-    });
-    child.on('error', () => { failed = true; });
-    child.stdin.on('error', () => { failed = true; });
-    child.once('close', (code) => {
-      signal.removeEventListener('abort', timedOut);
-      clearTimeout(escalation);
-      try {
-        if (failed) throw new Error('Déploiement non confirmé.');
-        const result: CommandOutput = JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
-        if (code === 1 && !inspect && (result?.error === 'subnet_exhausted' || result?.error === 'provision_failed')) {
-          throw new ProvisionFailure(result.error);
-        }
-        if (code !== 0) throw new Error('Déploiement non confirmé.');
-        resolve(result);
-      } catch (error) {
-        reject(error);
-      }
-    });
-    child.stdin.end(inspect ? undefined : JSON.stringify({ slug }));
-    return promise;
-  };
-}
-
-function tenantOriginPolicy() {
-  const suffix = requiredEnv('GAIA_TENANT_ORIGIN_SUFFIX');
-  const sample = URL.parse(`https://gaia-example.${suffix}`);
-  if (!sample || sample.origin !== `https://gaia-example.${suffix}` || !/^[a-z0-9.-]+(?::[1-9]\d{0,4})?$/.test(suffix)) {
-    throw new Error('GAIA_TENANT_ORIGIN_SUFFIX doit être un suffixe DNS canonique, avec un port non standard si nécessaire.');
-  }
-  const allowDynamicPort = suffix === 'localhost' || /^wt-[0-9a-f]{12}\.localhost$/.test(suffix);
-  return (slug: string, input: unknown, secret: unknown): Deployment => {
-    if (typeof input !== 'string' || !URL.canParse(input) || typeof secret !== 'string' || !secretRE.test(secret)) {
-      throw new InputError('Origine HTTPS ou secret de provisionnement invalide.');
-    }
-    const origin = new URL(input);
-    const expected = new URL(`https://${slug}.${suffix}`);
-    if (input !== origin.origin || origin.protocol !== 'https:' || origin.hostname !== expected.hostname ||
-        (!allowDynamicPort && origin.port !== expected.port)) {
-      throw new InputError('L’origine HTTPS doit correspondre exactement à l’identifiant et au domaine attendus.');
-    }
-    return { origin: origin.origin, provisionSecret: secret };
-  };
-}
-
-async function readTenantJson(response: Response, limit = maxOutput): Promise<unknown> {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error('Réponse de l’instance vide.');
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > limit) throw new Error('Réponse de l’instance trop grande.');
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel();
-  }
-  return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
-}
-
-async function requestInvitation({ origin, provisionSecret }: Deployment, request: InvitationRequest) {
-  const input = 'input' in request ? request.input : undefined;
-  const email = 'input' in request ? request.input.email : request.email;
-  const body = input ?? (email === undefined ? undefined : { email });
-  const path = input ? '/api/provision' : '/api/invitations/first/reissue';
-  const response = await fetch(`${origin}${path}`, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
-    body: body && JSON.stringify(body),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    if (response.status === 409) return null;
-    throw new Error('Invitation non confirmée.');
-  }
-  const data = await readTenantJson(response) as { invitationUrl?: unknown; expiresAt?: unknown; email?: unknown } | null;
-  const url = typeof data?.invitationUrl === 'string' ? URL.parse(data.invitationUrl) : null;
-  if (!url || url.origin !== origin || url.username || url.password || url.pathname !== '/invitation' || url.search ||
-      !/^#token=[A-Za-z0-9._~%+-]{1,1024}$/.test(url.hash)) {
-    throw new Error('Lien d’invitation inattendu.');
-  }
-  const expiresAt = typeof data?.expiresAt === 'string' ? Date.parse(data.expiresAt) : NaN;
-  const recipient = emailInput.safeParse(input && data?.email === undefined ? email : data?.email);
-  if (!Number.isFinite(expiresAt) || !recipient.success || (email !== undefined && recipient.data !== email)) {
-    throw new Error('Expiration ou destinataire de l’invitation inattendu.');
-  }
-  return { handoff: { email: recipient.data, invitationUrl: url.href }, expiresAt };
-}
-
-async function requestBranding(origin: string, change?: { branding: BrandingUpdate; provisionSecret: string }) {
-  const response = await fetch(`${origin}/api/branding`, {
-    method: change ? 'PATCH' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-    headers: change ? { authorization: `Bearer ${change.provisionSecret}`, 'content-type': 'application/json' } : undefined,
-    body: change ? JSON.stringify(change.branding) : undefined,
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error('Apparence non confirmée.');
-  }
-  return brandingInput.parse(await readTenantJson(response));
-}
-
-async function requestCredits(target: Deployment, path: string, body?: object) {
-  const response = await fetch(`${target.origin}/api/credits/${path}`, {
-    method: body ? 'POST' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
-    body: body && JSON.stringify(body),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new InputError(response.status === 409 ? 'Le cycle ou l’enveloppe a changé. Actualisez avant de réessayer.' : 'La demande de crédits a été refusée.');
-  }
-  return readTenantJson(response);
-}
-
-// Reading or pushing the inference configuration of an espace (tickets #211/#212): connections and AI routes
-// over the authenticated administration channel. A push carries a write-only key; it is never logged.
-async function requestInference(target: Deployment, path: string, body?: object, conflictMessage = 'L’instance a refusé la configuration d’inférence\u00a0: la connexion ou la route a changé.') {
-  const response = await fetch(`${target.origin}/api/inference/${path}`, {
-    method: body ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
-    body: body && JSON.stringify(body),
-  });
-  if (!response.ok) {
-    let errorCode: unknown;
-    try { errorCode = (await readTenantJson(response) as { error?: unknown })?.error; } catch { await response.body?.cancel(); }
-    if (response.status === 409 && errorCode === 'revision_conflict') {
-      throw new InputError('Cette affectation a été modifiée entre-temps. Prévisualisez à nouveau avant d’approuver.', 'expectedRevision');
-    }
-    throw new InputError(response.status === 409
-      ? conflictMessage
-      : 'La configuration d’inférence a été refusée par l’instance.');
-  }
-  return readTenantJson(response);
-}
-
-async function requestGoogleLoginSetting(target: Deployment, change?: GoogleLoginSetting): Promise<GoogleLoginSetting> {
-  const response = await fetch(`${target.origin}/api/auth/google/setting`, {
-    method: change ? 'POST' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(change && { 'content-type': 'application/json' }) },
-    body: change && JSON.stringify(change),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new InputError('Impossible de vérifier la connexion Google.');
-  }
-  const data = await readTenantJson(response) as Partial<GoogleLoginSetting> | null;
-  if (typeof data?.google !== 'boolean' || typeof data.revision !== 'number' ||
-      !Number.isSafeInteger(data.revision) || data.revision < 0) {
-    throw new InputError('Réglage de connexion Google inattendu.');
-  }
-  if (change && (data.google !== change.google || data.revision !== change.revision + 1)) {
-    throw new InputError('Modification de la connexion Google non confirmée.');
-  }
-  return { google: data.google, revision: data.revision };
-}
-
-async function requestGoogleToolsCapabilities(target: Deployment, change?: GoogleToolsCapabilityChange): Promise<GoogleToolsSetting> {
-  const response = await fetch(`${target.origin}/api/google-tools/capabilities`, {
-    method: change ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(change && { 'content-type': 'application/json' }) },
-    body: change && JSON.stringify(change),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new InputError('Impossible de vérifier les outils métier Google.');
-  }
-  const raw = await readTenantJson(response);
-  // Tolerate optional `aborted` count returned on capability deactivation.
-  const payload = raw && typeof raw === 'object' && !Array.isArray(raw)
-    ? { capabilities: (raw as Record<string, unknown>).capabilities, revision: (raw as Record<string, unknown>).revision }
-    : raw;
-  const parsed = googleToolsCapabilitiesResponseSchema.safeParse(payload);
-  if (!parsed.success) throw new InputError('Réglage des outils métier Google inattendu.');
-  const { data } = parsed;
-  if (change && (data.capabilities[change.capability] !== change.enabled || data.revision !== change.revision + 1)) {
-    throw new InputError('Modification des outils métier Google non confirmée.');
-  }
-  return data;
-}
-
-async function requestFeedbackSetting(target: Deployment, change?: FeedbackSetting): Promise<FeedbackSetting> {
-  const response = await fetch(`${target.origin}/api/feedback/setting`, {
-    method: change ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(change && { 'content-type': 'application/json' }) },
-    body: change && JSON.stringify(change),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new InputError('Impossible de vérifier le recueil des avis.');
-  }
-  const data = await readTenantJson(response) as Partial<FeedbackSetting> | null;
-  if (typeof data?.enabled !== 'boolean') throw new InputError('Réglage du recueil des avis inattendu.');
-  if (change && data.enabled !== change.enabled) throw new InputError('Modification du recueil des avis non confirmée.');
-  return { enabled: data.enabled };
-}
-
-// The avis an espace received, as it answers them. An answer that is not exactly a list of avis is
-// rejected whole; the page is kept as the espace names it.
-async function requestFeedback(target: Deployment) {
-  const response = await fetch(`${target.origin}/api/feedback/provider`, {
-    redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${target.provisionSecret}` },
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error('Avis de l’espace indisponibles.');
-  }
-  const data = await readTenantJson(response, maxFeedbackOutput) as { feedback?: unknown } | null;
-  if (!Array.isArray(data?.feedback)) throw new Error('Avis de l’espace inattendus.');
-  return data.feedback.map((entry: Record<string, unknown> | null) => {
-    const { id, createdAt, email, page, message } = entry ?? {};
-    if (typeof id !== 'string' || typeof createdAt !== 'string' || Number.isNaN(Date.parse(createdAt)) ||
-        typeof email !== 'string' || typeof page !== 'string' || typeof message !== 'string') {
-      throw new Error('Avis de l’espace inattendus.');
-    }
-    return { id, createdAt, email, page, message };
-  });
-}
-
-// A logo file the espace serves, read whole and checked again before the console shows it.
-async function requestLogoFile(origin: string, variant: 'logo' | 'light-logo'): Promise<LogoFile | undefined> {
-  const response = await fetch(`${origin}/api/branding/${variant}`, {
-    redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    if (response.status === 404) return undefined;
-    throw new Error('Logo indisponible.');
-  }
-  const content = await readTenantBytes(response, logoSizeLimit);
-  const file = await readLogoFile(content);
-  return 'error' in file ? undefined : file;
-}
-
-async function readTenantBytes(response: Response, limit: number) {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error('Réponse de l’instance vide.');
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > limit) throw new Error('Réponse de l’instance trop grande.');
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel();
-  }
-  return Buffer.concat(chunks, size);
-}
-
 function sameLogo(actual: Branding['logo'] | Branding['lightLogo'], expected: ExpectedLogo | null) {
   if (!actual || !expected) return !actual && !expected;
   const reading = actual as Branding['lightLogo'] & { correction?: LogoCorrection; displayColor?: string };
@@ -492,9 +184,9 @@ const workspaceSelection = `
   SELECT workspace.slug, name, origin, status, (branding_intent.slug IS NOT NULL) AS brandingUnconfirmed, handoff_until AS handoffUntil
   FROM workspace LEFT JOIN branding_intent USING (slug)`;
 
-export function openWorkspaces(): WorkspaceStore {
-  const provisionCommand = deploymentCommand();
-  const deployment = tenantOriginPolicy();
+export function openWorkspaces(options: OpenWorkspacesOptions = {}): WorkspaceStore {
+  const provisioner = options.provisioner ?? createCliProvisioner();
+  const tenantClient = options.tenantClient ?? createTenantAdminClient();
   const inspecting = new Set<string>();
   const directory = requiredEnv('GAIA_PROVIDER_STATE_DIR');
   const keyHex = requiredEnv('GAIA_PROVIDER_STATE_KEY');
@@ -638,10 +330,18 @@ export function openWorkspaces(): WorkspaceStore {
     return database.prepare(`${workspaceSelection} WHERE workspace.slug = ?`).get(slug) as Workspace | undefined;
   }
 
+  function validateDeployment(slug: string, origin: unknown, secret: unknown): Deployment {
+    try {
+      return provisioner.validate(slug, origin, secret);
+    } catch (error) {
+      throw new InputError(error instanceof Error ? error.message : 'Origine HTTPS ou secret de provisionnement invalide.');
+    }
+  }
+
   async function issue(slug: string, target: Deployment, request: InvitationRequest) {
     const provisioning = 'input' in request;
     try {
-      const invitation = await requestInvitation(target, request);
+      const invitation = await tenantClient.requestInvitation(target, request);
       transaction(() => {
         if (!invitation) {
           clear(slug);
@@ -667,8 +367,7 @@ export function openWorkspaces(): WorkspaceStore {
   async function runDeployment(slug: string, pending: Pending) {
     let target: Deployment;
     try {
-      const result = await provisionCommand(slug, 'provision');
-      target = deployment(slug, result?.origin, result?.provisionSecret);
+      target = await provisioner.provision(slug);
       claimInvitation(slug, target, pending);
     } catch (error) {
       change(slug, error instanceof ProvisionFailure ? error.status : 'deployment_uncertain');
@@ -699,10 +398,7 @@ export function openWorkspaces(): WorkspaceStore {
   }
 
   async function inspect(slug: string, origin: string) {
-    const result = await provisionCommand(slug, 'inspect');
-    const target = deployment(slug, result?.origin, result?.provisionSecret);
-    if (target.origin !== origin) throw new Error('L’origine a changé.');
-    return target;
+    return provisioner.inspect(slug, origin);
   }
 
   function reissuableWorkspace(slug: string) {
@@ -763,11 +459,11 @@ export function openWorkspaces(): WorkspaceStore {
     database.prepare('INSERT OR REPLACE INTO branding_intent (slug, requested) VALUES (?, ?)').run(slug, JSON.stringify(expected));
     let actual: Branding;
     try {
-      actual = await requestBranding(target.origin, { branding, provisionSecret: target.provisionSecret });
+      actual = await tenantClient.updateBranding(target, branding);
       if (!sameBranding(actual, expected)) throw new Error('Apparence inattendue.');
     } catch {
       try {
-        actual = await requestBranding(target.origin);
+        actual = await tenantClient.readBranding(target.origin);
       } catch {
         throw new InputError(notConfirmed, undefined, { unconfirmed: true });
       }
@@ -835,8 +531,8 @@ export function openWorkspaces(): WorkspaceStore {
       }
       const pending = load<Pending>(slug, 'pending');
       const target = form
-        ? deployment(slug, current.origin ?? field(form, 'origin'), field(form, 'provisionSecret'))
-        : deployment(slug, current.origin, pending.secret);
+        ? validateDeployment(slug, current.origin ?? field(form, 'origin'), field(form, 'provisionSecret'))
+        : validateDeployment(slug, current.origin, pending.secret);
       claimInvitation(slug, target, pending);
       run(issue(slug, target, { input: pending.input }).then(() => sendInitialLogos(slug, target, pending)));
     },
@@ -880,7 +576,7 @@ export function openWorkspaces(): WorkspaceStore {
       const origin = editableWorkspaceOrigin(slug);
       inspecting.add(slug);
       try {
-        const branding = await requestBranding(origin);
+        const branding = await tenantClient.readBranding(origin);
         return { branding, confirmed: recordBranding(slug, branding) };
       } catch {
         throw new InputError('Impossible de charger l’apparence de l’espace. Réessayez dans quelques instants.');
@@ -926,16 +622,15 @@ export function openWorkspaces(): WorkspaceStore {
     async logoFile(slug: string | null, reference: string) {
       if (reference === 'logo' || reference === 'light-logo') {
         const origin = slug === null ? null : workspace(slug)?.origin;
-        return origin ? requestLogoFile(origin, reference).catch(() => undefined) : undefined;
+        return origin ? tenantClient.readLogoFile(origin, reference).catch(() => undefined) : undefined;
       }
       const row = database.prepare('SELECT media_type, content, sha256 FROM logo_upload WHERE id = ? AND slug = ?')
         .get(reference, slug ?? newSpaceUploads) as { media_type: LogoMediaType; content: Uint8Array; sha256: string } | undefined;
       return row && { type: row.media_type, content: row.content, sha256: row.sha256 };
     },
     async readCredits(slug: string) {
-      const origin = editableWorkspaceOrigin(slug);
-      const target = await inspect(slug, origin);
-      return await requestCredits(target, 'provider') as ProviderCredits;
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      return tenantClient.readCredits(target);
     },
     async updateCredits(slug: string, form: URLSearchParams, actor: string) {
       const origin = editableWorkspaceOrigin(slug);
@@ -946,11 +641,16 @@ export function openWorkspaces(): WorkspaceStore {
       const target = await inspect(slug, origin);
       try {
         if (kind === 'initialize') {
-          await requestCredits(target, 'initialize', { startsOn: field(form, 'startsOn'), endsOn: field(form, 'endsOn'), envelope: amount });
+          await tenantClient.initializeCredits(target, { startsOn: field(form, 'startsOn'), endsOn: field(form, 'endsOn'), envelope: amount });
         } else {
-          await requestCredits(target, 'adjust', { cycleId: field(form, 'cycleId'), kind, amount,
-            expectedEnvelope: Number(field(form, 'expectedEnvelope')), expectedNextEnvelope: Number(field(form, 'expectedNextEnvelope')),
-            actor });
+          await tenantClient.adjustCredits(target, {
+            cycleId: field(form, 'cycleId'),
+            kind,
+            amount,
+            expectedEnvelope: Number(field(form, 'expectedEnvelope')),
+            expectedNextEnvelope: Number(field(form, 'expectedNextEnvelope')),
+            actor,
+          });
         }
       } catch (error) {
         if (error instanceof InputError) throw error;
@@ -959,36 +659,36 @@ export function openWorkspaces(): WorkspaceStore {
     },
     async readGoogleLoginSetting(slug: string) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      return requestGoogleLoginSetting(target);
+      return tenantClient.readGoogleLoginSetting(target);
     },
     async updateGoogleLoginSetting(slug: string, change: GoogleLoginSetting) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
       try {
-        return await requestGoogleLoginSetting(target, change);
+        return await tenantClient.updateGoogleLoginSetting(target, change);
       } catch {
         throw new InputError('Modification de la connexion Google non confirmée. Actualisez avant de réessayer.');
       }
     },
     async readGoogleToolsCapabilities(slug: string) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      return requestGoogleToolsCapabilities(target);
+      return tenantClient.readGoogleToolsCapabilities(target);
     },
     async updateGoogleToolsCapabilities(slug: string, change: GoogleToolsCapabilityChange) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
       try {
-        return await requestGoogleToolsCapabilities(target, change);
+        return await tenantClient.updateGoogleToolsCapabilities(target, change);
       } catch {
         throw new InputError('Modification des outils métier Google non confirmée. Actualisez avant de réessayer.');
       }
     },
     async readFeedbackSetting(slug: string) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      return requestFeedbackSetting(target);
+      return tenantClient.readFeedbackSetting(target);
     },
     async updateFeedbackSetting(slug: string, change: FeedbackSetting) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
       try {
-        return await requestFeedbackSetting(target, change);
+        return await tenantClient.updateFeedbackSetting(target, change);
       } catch {
         throw new InputError('Modification du recueil des avis non confirmée. Actualisez avant de réessayer.');
       }
@@ -1001,7 +701,7 @@ export function openWorkspaces(): WorkspaceStore {
       await Promise.all(confirmed.map(async ({ slug, name }) => {
         try {
           const target = await inspect(slug, editableWorkspaceOrigin(slug));
-          for (const entry of await requestFeedback(target)) feedback.push({ ...entry, slug, workspace: name });
+          for (const entry of await tenantClient.readFeedback(target)) feedback.push({ ...entry, slug, workspace: name });
         } catch {
           // Whatever the reason, nothing of the answer is kept nor logged: the espace is named instead.
           silent.push({ slug, name });
@@ -1015,8 +715,7 @@ export function openWorkspaces(): WorkspaceStore {
     },
     async readInferenceRoutes(slug: string) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      const data = await requestInference(target, 'routes') as { routes?: StoredAssignment[] };
-      const routes = data.routes ?? [];
+      const routes = await tenantClient.readInferenceRoutes(target);
       // The mirror follows the instance: what it no longer holds no longer concerns this espace.
       recordAssignments(slug, routes.map((route) => ({ routeId: route.id, connectionId: route.connectionId, model: route.model, usage: route.usage })));
       return routes;
@@ -1024,34 +723,19 @@ export function openWorkspaces(): WorkspaceStore {
     async pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
       // The applied state is confirmed without the key: the instance never returns it.
-      const applied = await requestInference(target, `connections/${connection.id}`, { label: connection.label, endpoint: connection.endpoint, key: connection.key }) as { id?: string; label?: string; endpoint?: string };
+      const applied = await tenantClient.pushInferenceConnection(target, connection);
       if (applied.id !== connection.id || applied.label !== connection.label || applied.endpoint !== connection.endpoint) {
         throw new InputError('Connexion d’inférence non confirmée par l’instance. Actualisez avant de réessayer.');
       }
     },
     async disableInferenceConnection(slug: string, connectionId: string) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      const response = await fetch(`${target.origin}/api/inference/connections/${encodeURIComponent(connectionId)}/disable`, {
-        method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-        headers: { authorization: `Bearer ${target.provisionSecret}` },
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new InputError('Coupure d’urgence refusée par l’instance.');
-      }
-      const applied = await readTenantJson(response) as { id?: unknown; disabledAt?: unknown; aborted?: unknown };
-      if (applied.id !== connectionId || typeof applied.disabledAt !== 'string' || typeof applied.aborted !== 'number') {
-        throw new InputError('Coupure d’urgence non confirmée par l’instance.');
-      }
-      return { id: applied.id, disabledAt: applied.disabledAt, aborted: applied.aborted };
+      return tenantClient.disableInferenceConnection(target, connectionId);
     },
-    async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; contextWindow?: number; maxOutputTokens?: number; approve?: true; approvedBy?: string; expectedRevision?: string }) {
+    async pushInferenceRoute(slug: string, routeId: string, route: InferenceRoutePush) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
       // A singleton usage (condensation, mémoire) keeps one active assignment; a chat name must be distinct.
-      const applied = await requestInference(target, `routes/${routeId}`, route,
-        route.usage === 'chat'
-          ? 'Ce nom de chat est déjà utilisé dans l’espace. Choisissez un nom distinct.'
-          : 'Cet usage a déjà une affectation active dans cet espace. Actualisez les affectations avant de réessayer.') as StoredAssignment;
+      const applied = await tenantClient.pushInferenceRoute(target, routeId, route);
       if (applied.id !== routeId || applied.connectionId !== route.connectionId || applied.model !== route.model ||
         applied.usage !== route.usage || applied.name !== route.name ||
         applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion ||
@@ -1063,12 +747,11 @@ export function openWorkspaces(): WorkspaceStore {
     },
     async readChatSettings(slug: string) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      const data = await requestInference(target, 'chat-catalogue') as Partial<StoredChatSettings> | null;
-      return { descriptions: data?.descriptions ?? {}, ...(data?.defaultRouteId ? { defaultRouteId: data.defaultRouteId } : {}), fallbackOrder: data?.fallbackOrder ?? [] };
+      return tenantClient.readChatSettings(target);
     },
     async pushChatSettings(slug: string, settings: StoredChatSettings) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      const applied = await requestInference(target, 'chat-catalogue', settings) as StoredChatSettings;
+      const applied = await tenantClient.pushChatSettings(target, settings);
       // The applied state must be exactly what was pushed: descriptions, default and fallback order.
       if (JSON.stringify(applied.descriptions ?? {}) !== JSON.stringify(settings.descriptions) ||
         (applied.defaultRouteId ?? '') !== (settings.defaultRouteId ?? '') ||
