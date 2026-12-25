@@ -365,24 +365,25 @@ test('pushInferenceRoute verifies applied contextWindow and maxOutputTokens agai
   provider.create(new URLSearchParams({ slug, ...provision }));
   await awaitStatus(provider, 'ready');
 
+  const port = provider.inferencePort();
   const base = {
     connectionId: 'conn-a1', model: 'alpha-v2', usage: 'chat', name: 'Alpha',
     inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500,
   };
-  const confirmed = await provider.pushInferenceRoute(slug, 'route-alpha', {
+  const confirmed = await port.pushRoute(slug, 'route-alpha', {
     ...base, contextWindow: 131_072, maxOutputTokens: 8_192,
   });
   assert.equal(confirmed.contextWindow, 131_072);
   assert.equal(confirmed.maxOutputTokens, 8_192);
 
-  const withoutLimits = await provider.pushInferenceRoute(slug, 'route-beta', base);
+  const withoutLimits = await port.pushRoute(slug, 'route-beta', base);
   assert.equal(Object.hasOwn(withoutLimits, 'contextWindow'), false);
   assert.equal(Object.hasOwn(withoutLimits, 'maxOutputTokens'), false);
 
   for (const mismatch of ['drop-context', 'alter-output', 'null-context']) {
     mode = mismatch;
     await assert.rejects(
-      provider.pushInferenceRoute(slug, 'route-alpha', { ...base, contextWindow: 131_072, maxOutputTokens: 8_192 }),
+      port.pushRoute(slug, 'route-alpha', { ...base, contextWindow: 131_072, maxOutputTokens: 8_192 }),
       /Affectation non confirmée/,
       mismatch,
     );
@@ -390,7 +391,7 @@ test('pushInferenceRoute verifies applied contextWindow and maxOutputTokens agai
 
   mode = 'invent-limit';
   await assert.rejects(
-    provider.pushInferenceRoute(slug, 'route-beta', base),
+    port.pushRoute(slug, 'route-beta', base),
     /Affectation non confirmée/,
   );
 });

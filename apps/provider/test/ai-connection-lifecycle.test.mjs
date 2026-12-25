@@ -23,7 +23,9 @@ test('shared rotation and emergency disable require full ack and expose partial 
   const credentials = { email: 'supplier@example.test', password: 'fictive-password-long-enough' };
   t.after(() => rm(directory, { recursive: true, force: true }));
 
+  let lastAuthHeader = '';
   const server = createServer((request, response) => {
+    lastAuthHeader = request.headers.authorization ?? '';
     request.resume();
     request.on('end', () => {
       response.writeHead(200, { 'content-type': 'application/json' });
@@ -96,21 +98,21 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   for (let n = 0; n < 200 && runtime.workspaces.list().filter((space) => space.status === 'ready').length < 2; n++) await delay(30);
   assert.equal(runtime.workspaces.list().filter((space) => space.status === 'ready').length, 2);
 
-  const serviceB = runtime.aiServices.declareService(new URLSearchParams({ label: 'B', endpoint: `${serviceOrigin}/v1` }));
-  const connB1 = runtime.aiServices.registerConnection(serviceB.id, new URLSearchParams({ label: 'clé 1', key: initialKey }));
-  await runtime.aiServices.discoverModels(connB1.id);
-  runtime.aiServices.registerModel(connB1.id, new URLSearchParams({ model: 'flash-v4' }));
+  const serviceB = runtime.inference.declareService(new URLSearchParams({ label: 'B', endpoint: `${serviceOrigin}/v1` }));
+  const connB1 = runtime.inference.registerConnection(serviceB.id, new URLSearchParams({ label: 'clé 1', key: initialKey }));
+  await runtime.inference.discoverModels(connB1.id);
+  const flash = runtime.inference.registerModel(connB1.id, new URLSearchParams({ model: 'flash-v4' }));
 
-  // Assign B/clé 1 (flash-v4) to both Alpes and Jura.
+  // Assign B/clé 1 (flash-v4) to both Alpes and Jura through the control plane.
   for (const slug of ['alpes', 'jura']) {
-    await runtime.workspaces.pushInferenceConnection(slug, runtime.aiServices.connectionPush(connB1.id));
-    await runtime.workspaces.pushInferenceRoute(slug, `route-${slug}-flash`, {
-      connectionId: connB1.id, model: 'flash-v4', usage: 'chat', name: 'Flash',
-      inputCreditsPerMillion: 100, outputCreditsPerMillion: 200, approve: true, approvedBy: 'op@example.test',
-    });
+    const outcome = await runtime.inference.assignModel(slug, new URLSearchParams({
+      model: flash.id, usage: 'chat', name: 'Flash',
+      inputCreditsPerMillion: '100', outputCreditsPerMillion: '200',
+    }), 'op@example.test');
+    assert.equal(outcome.status, 'created');
   }
-  assert.deepEqual(runtime.workspaces.spacesUsing({ connectionId: connB1.id }).map((s) => s.slug), ['alpes', 'jura']);
-  assert.equal(runtime.workspaces.inferenceAssignments().filter((a) => a.connectionId === connB1.id).length, 2);
+  assert.deepEqual(runtime.inference.spacesUsing({ connectionId: connB1.id }).map((s) => s.slug), ['alpes', 'jura']);
+  assert.equal(runtime.inference.inferenceAssignments().filter((a) => a.connectionId === connB1.id).length, 2);
 
   const { cookie: setCookie } = runtime.access.signIn(new URLSearchParams(credentials));
   const cookie = setCookie.split(';')[0];
@@ -130,7 +132,8 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   assert.equal(JSON.stringify(partialRotateBody).includes(rotatedKey), false, 'key is never returned');
   assert.equal(instanceKeys.alpes, rotatedKey);
   assert.equal(instanceKeys.jura, initialKey);
-  assert.equal(runtime.aiServices.connectionPush(connB1.id).key, initialKey, 'stored key remains unchanged on 502');
+  await runtime.inference.discoverModels(connB1.id);
+  assert.equal(lastAuthHeader, `Bearer ${initialKey}`, 'stored key remains unchanged on 502');
 
   // 2. Retry rotation once Jura recovers: full ack (200, confirmed: true).
   failJura = false;
@@ -140,7 +143,8 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   assert.equal(fullRotateBody.confirmed, true);
   assert.equal(fullRotateBody.results.every((r) => r.status === 'acknowledged'), true);
   assert.equal(instanceKeys.jura, rotatedKey);
-  assert.equal(runtime.aiServices.connectionPush(connB1.id).key, rotatedKey, 'stored key updates only after full ack');
+  await runtime.inference.discoverModels(connB1.id);
+  assert.equal(lastAuthHeader, `Bearer ${rotatedKey}`, 'stored key updates only after full ack');
 
   // 3. Emergency disable with Jura failing: partial state (502, confirmed: false).
   failJura = true;
@@ -154,8 +158,8 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   assert.equal(instanceDisabled.alpes, true);
   assert.equal(instanceDisabled.jura, false);
   assert.equal(partialDisableBody.connection.disabledAt, undefined, '502 response does not mark connection disabled');
-  assert.equal(runtime.aiServices.connection(connB1.id).disabledAt, undefined, 'disabledAt remains unset on 502');
-  await assert.doesNotReject(() => runtime.aiServices.discoverModels(connB1.id));
+  assert.equal(runtime.inference.connection(connB1.id).disabledAt, undefined, 'disabledAt remains unset on 502');
+  await assert.doesNotReject(() => runtime.inference.discoverModels(connB1.id));
 
   // 4. Retry emergency disable once Jura recovers: full ack (200, confirmed: true), connection marked disabled.
   failJura = false;
@@ -165,8 +169,8 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   assert.equal(fullDisableBody.confirmed, true);
   assert.ok(fullDisableBody.connection.disabledAt);
   assert.equal(instanceDisabled.jura, true);
-  assert.ok(runtime.aiServices.connection(connB1.id).disabledAt, 'disabledAt is set after full ack');
+  assert.ok(runtime.inference.connection(connB1.id).disabledAt, 'disabledAt is set after full ack');
 
   // Disabled connection refuses outbound discovery/send from the console too.
-  await assert.rejects(() => runtime.aiServices.send(connB1.id, '/models'), /désactivée/);
+  await assert.rejects(() => runtime.inference.send(connB1.id, '/models'), /désactivée/);
 });

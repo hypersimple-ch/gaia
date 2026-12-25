@@ -90,12 +90,12 @@ test('only an authenticated supplier assigns an exact pre-registered model and p
   for (let n = 0; n < 100 && runtime.workspaces.list()[0].status !== 'ready'; n++) await delay(30);
   assert.equal(runtime.workspaces.list()[0].status, 'ready');
 
-  const service = runtime.aiServices.declareService(new URLSearchParams({ label: 'A', endpoint: `${serviceOrigin}/v1` }));
-  const connection = runtime.aiServices.registerConnection(service.id, new URLSearchParams({ label: 'clé 1', key }));
-  await runtime.aiServices.discoverModels(connection.id);
-  const model = runtime.aiServices.registerModel(connection.id, new URLSearchParams({ model: 'beta-v3' }));
-  const alpha = runtime.aiServices.registerModel(connection.id, new URLSearchParams({ model: 'alpha-v2' }));
-  const gamma = runtime.aiServices.registerModel(connection.id, new URLSearchParams({ model: 'gamma-v1' }));
+  const service = runtime.inference.declareService(new URLSearchParams({ label: 'A', endpoint: `${serviceOrigin}/v1` }));
+  const connection = runtime.inference.registerConnection(service.id, new URLSearchParams({ label: 'clé 1', key }));
+  await runtime.inference.discoverModels(connection.id);
+  const model = runtime.inference.registerModel(connection.id, new URLSearchParams({ model: 'beta-v3' }));
+  const alpha = runtime.inference.registerModel(connection.id, new URLSearchParams({ model: 'alpha-v2' }));
+  const gamma = runtime.inference.registerModel(connection.id, new URLSearchParams({ model: 'gamma-v1' }));
 
   const { cookie: setCookie } = runtime.access.signIn(new URLSearchParams(credentials));
   const cookie = setCookie.split(';')[0];

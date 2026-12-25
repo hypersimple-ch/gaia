@@ -9,7 +9,7 @@ export async function POST(request: Request) {
   try {
     // An endpoint is immutable: a request that names a declared service declares nothing and changes nothing.
     if (form.get('id')?.trim()) throw new runtime.AiRegistryError('L’endpoint d’un service IA est immuable\u00a0: déclarez un autre service pour une autre adresse.', 'endpoint');
-    const service = runtime.aiServices.declareService(form);
+    const service = runtime.inference.declareService(form);
     return Response.json(service, { status: 201 });
   } catch (error) {
     if (!(error instanceof runtime.AiRegistryError)) throw error;

@@ -54,8 +54,8 @@ test('only an authenticated supplier discovers the models of a connection and pr
   const discovery = (body, headers) => call(discover, body, headers);
   const registration = (body, headers) => call(register, body, headers);
 
-  const service = runtime.aiServices.declareService(new URLSearchParams({ label: 'Service A', endpoint: `${serviceOrigin}/v1` }));
-  const connection = runtime.aiServices.registerConnection(service.id, new URLSearchParams({ label: 'clé 1', key }));
+  const service = runtime.inference.declareService(new URLSearchParams({ label: 'Service A', endpoint: `${serviceOrigin}/v1` }));
+  const connection = runtime.inference.registerConnection(service.id, new URLSearchParams({ label: 'clé 1', key }));
 
   // Nobody but the supplier, with a valid form, asks a connection for its models.
   const asked = new URLSearchParams({ csrf, connectionId: connection.id });
@@ -63,7 +63,7 @@ test('only an authenticated supplier discovers the models of a connection and pr
   assert.equal((await discovery(asked, { cookie, origin: 'https://untrusted.example.test' })).status, 403);
   assert.equal((await discovery(new URLSearchParams({ ...Object.fromEntries(asked), csrf: 'wrong' }))).status, 403);
   assert.equal(received.length, 0, 'no service is asked without the supplier');
-  assert.equal(runtime.aiServices.discovery(connection.id).refreshedAt, null);
+  assert.equal(runtime.inference.discovery(connection.id).refreshedAt, null);
 
   const unknown = await discovery(new URLSearchParams({ csrf, connectionId: 'inconnue' }));
   assert.equal(unknown.status, 422);
@@ -87,7 +87,7 @@ test('only an authenticated supplier discovers the models of a connection and pr
     error: 'Ce modèle n’a pas été découvert pour cette connexion\u00a0: choisissez un modèle que sa clé donne accès.', field: 'model',
   });
   assert.equal((await registration(new URLSearchParams({ csrf, connectionId: 'inconnue', model: 'alpha-v2' }))).status, 422);
-  assert.deepEqual(runtime.aiServices.models(), []);
+  assert.deepEqual(runtime.inference.models(), []);
 
   const registered = await registration(new URLSearchParams({ csrf, connectionId: connection.id, model: 'alpha-v2' }));
   assert.equal(registered.status, 201);
@@ -99,7 +99,7 @@ test('only an authenticated supplier discovers the models of a connection and pr
     { modelId: 'alpha-v2', connectionId: connection.id, available: true, prices: [], priceLabel: 'non communiqué' });
   assert.ok(!JSON.stringify(model).includes(key));
   assert.equal((await registration(new URLSearchParams({ csrf, connectionId: connection.id, model: 'alpha-v2' }))).status, 422, 'a model is pre-registered once per connection');
-  assert.deepEqual(runtime.aiServices.models().map(({ modelId }) => modelId), ['alpha-v2', 'beta-v3']);
+  assert.deepEqual(runtime.inference.models().map(({ modelId }) => modelId), ['alpha-v2', 'beta-v3']);
 
   // A service that is down is a failed discovery, which erases nothing.
   broken = true;
@@ -132,11 +132,11 @@ test('only an authenticated supplier discovers the models of a connection and pr
     [{ modelId: 'alpha-v2', available: true }, { modelId: 'beta-v3', available: false }]);
   const disappeared = after.models.find(({ modelId }) => modelId === 'beta-v3');
   assert.ok(Date.parse(disappeared.missingSince) > 0);
-  assert.deepEqual(runtime.aiServices.models().map(({ modelId, available }) => ({ modelId, available })),
+  assert.deepEqual(runtime.inference.models().map(({ modelId, available }) => ({ modelId, available })),
     [{ modelId: 'alpha-v2', available: true }, { modelId: 'beta-v3', available: false }]);
 
   // The models the key gives access to are the only ones offered: nothing else is pre-registered.
   const gone = await registration(new URLSearchParams({ csrf, connectionId: connection.id, model: 'beta-v3' }));
   assert.equal(gone.status, 422, 'a model the last discovery no longer listed is not offered');
-  assert.deepEqual(runtime.aiServices.models().map(({ id }) => id), after.models.map(({ id }) => id));
+  assert.deepEqual(runtime.inference.models().map(({ id }) => id), after.models.map(({ id }) => id));
 });

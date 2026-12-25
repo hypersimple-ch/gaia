@@ -11,8 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openAiServices } from '../src/ai-services.ts';
-import { parseAssignmentForm, resolveChoice } from '../src/ai-assignments.ts';
+import { openInferenceControlPlane, parseAssignmentForm, resolveChoice } from '../src/inference-control-plane.ts';
 import { initializeProvider } from '../lib/runtime.ts';
 
 const key = 'cle-de-test-A-1-0123456789';
@@ -49,7 +48,7 @@ async function consoleState(t, origins) {
     await rm(directory, { recursive: true, force: true });
   });
   Object.assign(process.env, env);
-  return { directory, registry: openAiServices() };
+  return { directory, registry: openInferenceControlPlane() };
 }
 
 test('a model that disappeared after a successful discovery refuses any new assignment and keeps the existing ones', { timeout: 20_000 }, async (t) => {
@@ -85,7 +84,7 @@ test('a model that disappeared after a successful discovery refuses any new assi
   assert.equal(resolveChoice(registry, choice(beta)).id, beta.id);
 
   // The existing assignment is neither replaced nor erased: it keeps its stored identity, shown as disappeared.
-  const { assignmentView } = await import('../src/ai-assignments.ts');
+  const { assignmentView } = await import('../src/inference-control-plane.ts');
   const view = assignmentView(registry, stored);
   assert.deepEqual({ ...view }, {
     ...stored, modelId: 'alpha-v2', modelRegistryId: alpha.id, serviceId: declared.id, serviceLabel: 'A',

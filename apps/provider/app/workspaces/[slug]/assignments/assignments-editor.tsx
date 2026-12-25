@@ -6,8 +6,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } fr
 import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
-import type { AiRegisteredModel } from '../../../../src/ai-services';
-import type { AiAssignment, StoredChatSettings } from '../../../../src/ai-assignments';
+import type { AiAssignment, AiRegisteredModel, StoredChatSettings } from '../../../../src/inference-control-plane';
 import { buildAssignmentPreview, type AssignmentPreview, type AssignmentPreviewSnapshot } from '../../../../src/assignment-preview';
 import { singletonUsages, usageLabels, type AiUsage } from '../../../../src/ai-usages';
 import { buildRouteRows, partitionAssignmentError, partitionChatSettingsError } from '../../../../src/routes-ia';

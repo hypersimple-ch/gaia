@@ -11,8 +11,8 @@ export async function POST(request: Request) {
   const { form, runtime } = result;
   const connectionId = form.get('connectionId') ?? '';
   try {
-    const discovery = await runtime.aiServices.discoverModels(connectionId);
-    return Response.json({ discovery, models: runtime.aiServices.models(connectionId) });
+    const discovery = await runtime.inference.discoverModels(connectionId);
+    return Response.json({ discovery, models: runtime.inference.models(connectionId) });
   } catch (error) {
     if (!(error instanceof runtime.AiRegistryError)) throw error;
     return Response.json({ error: error.message, field: error.field }, { status: 422 });

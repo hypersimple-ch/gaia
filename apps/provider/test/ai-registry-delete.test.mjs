@@ -78,12 +78,12 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   for (let n = 0; n < 200 && runtime.workspaces.list().filter((space) => space.status === 'ready').length < 2; n++) await delay(30);
   assert.equal(runtime.workspaces.list().filter((space) => space.status === 'ready').length, 2);
 
-  const service = runtime.aiServices.declareService(new URLSearchParams({ label: 'A', endpoint: `${serviceOrigin}/v1` }));
-  const connection = runtime.aiServices.registerConnection(service.id, new URLSearchParams({ label: 'clé 1', key }));
-  const spare = runtime.aiServices.registerConnection(service.id, new URLSearchParams({ label: 'clé 2', key }));
-  await runtime.aiServices.discoverModels(connection.id);
-  const alpha = runtime.aiServices.registerModel(connection.id, new URLSearchParams({ model: 'alpha-v2' }));
-  const beta = runtime.aiServices.registerModel(connection.id, new URLSearchParams({ model: 'beta-v3' }));
+  const service = runtime.inference.declareService(new URLSearchParams({ label: 'A', endpoint: `${serviceOrigin}/v1` }));
+  const connection = runtime.inference.registerConnection(service.id, new URLSearchParams({ label: 'clé 1', key }));
+  const spare = runtime.inference.registerConnection(service.id, new URLSearchParams({ label: 'clé 2', key }));
+  await runtime.inference.discoverModels(connection.id);
+  const alpha = runtime.inference.registerModel(connection.id, new URLSearchParams({ model: 'alpha-v2' }));
+  const beta = runtime.inference.registerModel(connection.id, new URLSearchParams({ model: 'beta-v3' }));
 
   const { cookie: setCookie } = runtime.access.signIn(new URLSearchParams(credentials));
   const cookie = setCookie.split(';')[0];
@@ -96,8 +96,10 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
 
   // alpha-v2 is assigned in both espaces, beta-v3 nowhere.
   for (const slug of ['alpes', 'jura']) {
-    await runtime.workspaces.pushInferenceConnection(slug, runtime.aiServices.connectionPush(connection.id));
-    await runtime.workspaces.pushInferenceRoute(slug, `route-alpha-${slug}`, { connectionId: connection.id, model: 'alpha-v2', usage: 'chat', name: 'Alpha', inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500 });
+    const assigned = await runtime.inference.assignModel(slug, new URLSearchParams({
+      model: alpha.id, usage: 'chat', name: 'Alpha', inputCreditsPerMillion: '500', outputCreditsPerMillion: '1500',
+    }), 'op@example.test');
+    assert.equal(assigned.status, 'created');
   }
 
   // Nobody but the supplier, with a valid form, deletes anything.
@@ -112,38 +114,38 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   const modelRefusal = await refusedModel.json();
   assert.match(modelRefusal.error, /affecté/);
   assert.deepEqual(modelRefusal.spaces, [{ slug: 'alpes', name: 'Atelier des Alpes' }, { slug: 'jura', name: 'Bureau du Jura' }]);
-  assert.ok(runtime.aiServices.models().some((model) => model.id === alpha.id), 'the model is kept');
+  assert.ok(runtime.inference.models().some((model) => model.id === alpha.id), 'the model is kept');
 
   // Its connection refuses deletion too, naming the same espaces.
   const refusedConnection = await connectionDeletion(connection);
   assert.equal(refusedConnection.status, 409);
   const connectionRefusal = await refusedConnection.json();
   assert.deepEqual(connectionRefusal.spaces, [{ slug: 'alpes', name: 'Atelier des Alpes' }, { slug: 'jura', name: 'Bureau du Jura' }]);
-  assert.ok(runtime.aiServices.connections(service.id).some((own) => own.id === connection.id), 'the connection is kept');
+  assert.ok(runtime.inference.connections(service.id).some((own) => own.id === connection.id), 'the connection is kept');
 
   // The model the service no longer declares is still assigned: disappearance never lifts the refusal.
   served = [{ id: 'beta-v3', owned_by: 'synthetique' }];
-  await runtime.aiServices.discoverModels(connection.id);
-  assert.equal(runtime.aiServices.models().find((model) => model.id === alpha.id).available, false);
+  await runtime.inference.discoverModels(connection.id);
+  assert.equal(runtime.inference.models().find((model) => model.id === alpha.id).available, false);
   assert.equal((await modelDeletion(alpha)).status, 409);
 
   // An unused model is deleted; an unused connection too, and nothing else moves.
   const deletedModel = await modelDeletion(beta);
   assert.equal(deletedModel.status, 204);
-  assert.ok(!runtime.aiServices.models().some((model) => model.id === beta.id));
+  assert.ok(!runtime.inference.models().some((model) => model.id === beta.id));
   const deletedConnection = await connectionDeletion(spare);
   assert.equal(deletedConnection.status, 204);
-  assert.deepEqual(runtime.aiServices.connections(service.id).map((own) => own.id), [connection.id]);
+  assert.deepEqual(runtime.inference.connections(service.id).map((own) => own.id), [connection.id]);
 
   // Once no space uses the model any more, its deletion succeeds; then its connection's.
   held.alpes = [];
   held.jura = [];
-  await runtime.workspaces.readInferenceRoutes('alpes');
-  await runtime.workspaces.readInferenceRoutes('jura');
+  await runtime.inference.readRoutes('alpes');
+  await runtime.inference.readRoutes('jura');
   assert.equal((await modelDeletion(alpha)).status, 204);
-  assert.deepEqual(runtime.aiServices.models(), []);
+  assert.deepEqual(runtime.inference.models(), []);
   assert.equal((await connectionDeletion(connection)).status, 204);
-  assert.deepEqual(runtime.aiServices.connections(service.id), []);
+  assert.deepEqual(runtime.inference.connections(service.id), []);
 
   // An unknown id is refused, nothing invented.
   assert.equal((await modelDeletion({ id: 'inconnue' })).status, 422);

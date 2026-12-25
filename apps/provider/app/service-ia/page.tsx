@@ -1,5 +1,5 @@
 import { requireProviderSession } from '../../lib/session';
-import { listServicesWithConnections } from '../../src/ai-services';
+import { listServicesWithConnections } from '../../src/inference-control-plane';
 import { selectedConnection } from '../../src/service-ia';
 import { consoleTabTitle } from '../../src/page-title';
 import { ProviderConsole } from '../provider-console';
@@ -12,20 +12,20 @@ export default async function ServiceIaPage({ searchParams }: {
   searchParams?: Promise<{ connexion?: string | string[] }>;
 }) {
   const { auth, runtime } = await requireProviderSession();
-  const { aiServices } = runtime;
-  const allAssignments = runtime.workspaces.inferenceAssignments();
-  const services = listServicesWithConnections(aiServices, (connection) => {
-    const models = aiServices.models(connection.id);
+  const { inference } = runtime;
+  const allAssignments = inference.inferenceAssignments();
+  const services = listServicesWithConnections(inference, (connection) => {
+    const models = inference.models(connection.id);
     return {
       ...connection,
-      discovery: aiServices.discovery(connection.id),
+      discovery: inference.discovery(connection.id),
       models,
       // The espaces and assignments concerned (tickets #215/#218), from the mirror of pushed/read routes.
-      spaces: runtime.workspaces.spacesUsing({ connectionId: connection.id }),
+      spaces: inference.spacesUsing({ connectionId: connection.id }),
       assignments: allAssignments
         .filter(assignment => assignment.connectionId === connection.id)
         .map(({ slug, name, model, usage }) => ({ slug, name, model, usage })),
-      modelSpaces: Object.fromEntries(models.map(model => [model.id, runtime.workspaces.spacesUsing({ connectionId: connection.id, model: model.modelId })])),
+      modelSpaces: Object.fromEntries(models.map(model => [model.id, inference.spacesUsing({ connectionId: connection.id, model: model.modelId })])),
     };
   });
   const resolvedSearchParams = (await searchParams) ?? {};

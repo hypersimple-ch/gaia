@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildRouteRows, partitionAssignmentError, partitionChatSettingsError } from '../src/ai-assignments.ts';
+import { buildRouteRows, partitionAssignmentError, partitionChatSettingsError } from '../src/inference-control-plane.ts';
 
 const services = [
   {
