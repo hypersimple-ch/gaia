@@ -37,7 +37,7 @@ function ensureSafeDirectory(path: string, uid: number, mode: number, forbidden:
   }
   const stat = lstatSync(path);
   if (!stat.isDirectory() || stat.uid !== uid || (stat.mode & forbidden) !== 0) {
-    throw new Error(`Chemin de socket Google local non sûr : ${path}.`);
+    throw new Error(`Chemin de socket Google local non sûr\u00a0: ${path}.`);
   }
 }
 
@@ -74,7 +74,7 @@ export async function startLocalGoogleBroker(
   const existing = lstatSync(socketPath, { throwIfNoEntry: false });
   if (existing) {
     if (!existing.isSocket() || existing.uid !== uid || existing.nlink !== 1) {
-      throw new Error(`Socket Google local non sûr : ${socketPath}.`);
+      throw new Error(`Socket Google local non sûr\u00a0: ${socketPath}.`);
     }
     unlinkSync(socketPath);
   }
