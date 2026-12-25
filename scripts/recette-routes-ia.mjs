@@ -82,7 +82,7 @@ await withDisposableConsole({
     'POST /api/invitations/first/reissue': ({ send }) => send(409, { error: 'invitation_closed' }),
     'GET /api/auth/google/setting': ({ store, send }) => void Promise.resolve(store.gate)
       .then(() => (store.unread ? send(503, { error: 'unavailable' }) : send(200, store.google))),
-    'PUT /api/auth/google/setting': ({ store, body, send }) => void Promise.resolve(store.gate).then(() => {
+    'POST /api/auth/google/setting': ({ store, body, send }) => void Promise.resolve(store.gate).then(() => {
       if (store.unconfirmed) { store.unconfirmed = false; return send(503, { error: 'unavailable' }); }
       const change = JSON.parse(body);
       store.google = { google: change.google, revision: change.revision + 1 };

@@ -12,7 +12,7 @@ import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin
 import { DesignError, loadDesign } from '../../scripts/check-design/design.mjs';
 import { atRest, capturePage, inspectRenderedPage, screenCheck } from '../../scripts/check-design/page.mjs';
 import { holdTimers } from '../../scripts/check-design/gestures.mjs';
-import { capturesConfig, notReached, prepareCapturesDir, runTasks } from '../../scripts/check-design/plan.mjs';
+import { capturesConfig, notReached, prepareCapturesDir, runPlan, runTasks } from '../../scripts/check-design/plan.mjs';
 import { recordMotion } from '../../scripts/check-design/motion.mjs';
 import { captureName } from '../../scripts/check-design/screen-meta.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
@@ -3195,4 +3195,29 @@ test('a page of the pass under forced colours that does not ask for reduced moti
   await page.emulateMedia({ forcedColors: 'active' });
   await page.setContent('<!doctype html><p>Texte</p>');
   await assert.rejects(check.inspect(page, gaiaParDefaut, { forcedColours: true }), /pas en mouvement réduit/);
+});
+
+test('runPlan returns undefined without calling check.finish when the disposable run fails', async () => {
+  let finished = false;
+  const plan = {
+    selection: { needsTenant: false, needsConsole: true, filtered: false, appPasses: [], consolePasses: [] },
+    shard: { first: true, passes: [] },
+    concurrency: 1,
+    appPlan: [],
+    consolePlan: [],
+    captures: { enabled: false, dir: null },
+  };
+  const result = await runPlan(plan, {
+    withTenant: async () => undefined,
+    withRun: async () => undefined,
+    launchBrowser: async () => { throw Error('should not be called'); },
+    prepareEspace: async () => { throw Error('should not be called'); },
+    startConsoles: async () => { throw Error('should not be called'); },
+    setApparence: async () => { throw Error('should not be called'); },
+    inspectScreen: async () => { throw Error('should not be called'); },
+    check: { finish: () => { finished = true; return { findings: [], planned: [] }; } },
+    prepareDir: () => {},
+  });
+  assert.equal(result, undefined);
+  assert.equal(finished, false);
 });

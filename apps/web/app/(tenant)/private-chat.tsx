@@ -75,7 +75,7 @@ function createBrowserChatTransport(): ChatTransport {
       removeItem: key => localStorage.removeItem(key),
     },
     randomId: () => crypto.randomUUID(),
-    closedReadyState: EventSource.CLOSED,
+    closedReadyState: typeof EventSource === 'undefined' ? 2 : EventSource.CLOSED,
   };
 }
 

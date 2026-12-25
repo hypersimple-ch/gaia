@@ -706,11 +706,11 @@ function seedRegisteredModels(stateDirectory, ids) {
 
 // Seeds the mirror of the assignments each fictitious espace holds while the console is stopped.
 function seedAssignmentMirror(stateDirectory, ids) {
-  const database = new DatabaseSync(join(stateDirectory, 'provider.sqlite'));
-  const insert = database.prepare('INSERT INTO inference_assignment (slug, route_id, connection_id, model, usage) VALUES (?, ?, ?, ?, ?)');
+  const database = new DatabaseSync(join(stateDirectory, 'ai-services.sqlite'));
+  const insert = database.prepare('INSERT INTO inference_assignment (slug, workspace_name, route_id, connection_id, model, usage) VALUES (?, ?, ?, ?, ?, ?)');
   for (const espace of fournisseur.inventaire) {
     for (const route of fournisseur.affectationsDe(espace.slug)) {
-      insert.run(espace.slug, route.id, ids.get(route.connectionId), route.model, route.usage);
+      insert.run(espace.slug, espace.nom, route.id, ids.get(route.connectionId), route.model, route.usage);
     }
   }
   database.close();

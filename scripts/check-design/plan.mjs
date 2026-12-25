@@ -419,6 +419,8 @@ export async function runPlan(plan, {
     });
   }
 
+  if (!findings) return undefined;
+
   const { findings: coverage, planned } = shard.first && !selection.filtered && check
     ? check.finish()
     : { findings: [], planned: [] };
